@@ -31,6 +31,8 @@ Download `RiffGraphSetup.exe` from the [latest release](https://github.com/ianra
 
 The song loops at the end of its last four-bar phrase.
 
+If the game or Windows ends before you could save, your song is back the next time you open Riff Graph.
+
 ## Not in yet
 
 Changing tempo or key, effects, a riff editor, more tracks, your own samples, and export as sound or video.

@@ -67,4 +67,4 @@ Root: HKCU; Subkey: "Software\Classes\{#Ext}"; ValueType: string; ValueData: "{#
 [Run]
 Filename: "{app}\RiffGraph.exe"; Description: "Open {#Name}"; Flags: postinstall nowait skipifsilent
 
-; Songs stay when the game is removed: they are wherever they were saved.
+; Songs stay when the game is removed: they are wherever they were saved. So does unsaved work, in %APPDATA%\Riff Graph.

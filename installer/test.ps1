@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $base = (Resolve-Path "$PSScriptRoot\..").Path
 $work = "$base\build\trial-$([guid]::NewGuid())"
-New-Item -ItemType Directory -Path $work | Out-Null
+New-Item -ItemType Directory -Path "$work\profile\Riff Graph\recovery" | Out-Null
 $app = "$work\app"
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1B7C52-0E0B-4C52-9D57-3B8C0F4D2A91}_is1'
 $classes = 'HKCU:\Software\Classes'
@@ -12,12 +12,13 @@ function Assert($what, [bool]$ok) { if ($ok) { "ok    $what" } else { $script:ba
 function Invoke-Quietly($program, $arguments) { (Start-Process $program $arguments -PassThru -Wait -WindowStyle Hidden).ExitCode }
 # Without developer tools on the path, as on another computer, and on a desktop of its own.
 function Invoke-Game($arguments) {
-    $path = $env:Path
+    $before = $env:Path, $env:APPDATA
     try {
+        $env:APPDATA = "$work\profile"        # never the player's own unsaved work
         $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
         & "$base\tools\hidden.ps1" -Program "$app\RiffGraph.exe" -Arguments $arguments -Log "$work\log.txt" -Seconds 40 | Out-Null
         $LASTEXITCODE
-    } finally { $env:Path = $path }
+    } finally { $env:Path, $env:APPDATA = $before }
 }
 $setup = & "$PSScriptRoot\build.ps1" -Trial -Out $work | Select-Object -Last 1
 $quiet = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$app`""
@@ -47,6 +48,11 @@ try {
     Assert 'opens a song as Explorer would' ((Invoke-Game ('--audio-driver Dummy ' + ($command -replace '^"[^"]+" ', '').Replace('%1', $song) + ' --check')) -eq 0)
     Assert 'a song that is not there is not taken for opened' ((Invoke-Game "--audio-driver Dummy -- `"$work\gone.riffgraph`" --check") -eq 1)
 
+    $copy = "$work\profile\Riff Graph\recovery\recovery-0.riffgraph"
+    Set-Content -LiteralPath $copy -Encoding utf8NoBOM '{"path":"D:/Lost.riffgraph","app":"Riff Graph","version":1,"muted":[false,false,false,false],"blocks":[{"track":1,"bar":1,"riff":1}]}'
+    $code = Invoke-Game '--audio-driver Dummy -- --check'
+    Assert 'brings back work that was lost' ($code -eq 0 -and (Get-Content "$work\log.txt") -contains 'song: Lost (not saved)' -and (Test-Path $copy))
+
     # An update repairs what is damaged and clears out what is old.
     Remove-Item "$app\riff_engine.dll"
     Set-Content "$app\licences\old.txt" 'x'
@@ -59,7 +65,7 @@ try {
     Invoke-Quietly "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' | Out-Null
     for ($i = 0; $i -lt 50 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 200 }
     Assert 'is removed completely' (!(Test-Path $app) -and !(Test-Path $key) -and !(Test-Path "$classes\$type") -and !(Test-Path "$classes\.riffgraphtest"))
-    Assert 'songs stay' (Test-Path -LiteralPath $song)
+    Assert 'songs and unsaved work stay' ((Test-Path -LiteralPath $song) -and (Test-Path $copy))
 } finally {
     if (Test-Path "$app\unins000.exe") { Invoke-Quietly "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' | Out-Null; Start-Sleep 2 }
     Remove-Item -LiteralPath $work -Recurse -ErrorAction SilentlyContinue

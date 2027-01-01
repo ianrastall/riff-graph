@@ -45,6 +45,9 @@ var _choosing := false
 var _path := "" ## of the open song; empty until it is saved
 var _saved := [] ## what _work() was when last saved
 
+var recovery := Recovery.new()
+var _recovery_works := true
+
 
 func _ready() -> void:
 	if not engine.setup(AudioServer.get_mix_rate(), FileAccess.get_file_as_bytes("res://riff_kit.bin")):
@@ -126,8 +129,20 @@ func _ready() -> void:
 	_latency = AudioServer.get_output_latency()
 	toggle_play()
 	var wanted := song_from(OS.get_cmdline_user_args())
+	var lost := recovery.start(song.riff_bars)
+	if lost.has("error"):
+		question.ask("Unsaved work from last time can't be brought back: %s" % lost.error, ["OK"])
+	elif not lost.is_empty():
+		_start(lost.path, lost.blocks, lost.muted, lost.volumes)
+		_saved = [] # so it counts as unsaved, as it was
+		_show_name()
+		_notice("Brought back unsaved work on \"%s\"" % song_name(), 8000)
 	if wanted:
-		open_path(wanted)
+		_offer_to_save(open_path.bind(wanted))
+	var timer := Timer.new()
+	timer.timeout.connect(_keep_safe)
+	add_child(timer)
+	timer.start(1.0)
 
 
 func _process(_delta: float) -> void:
@@ -184,7 +199,12 @@ func _notification(what: int) -> void:
 		if song == null:
 			get_tree().quit()
 		else: # a moment later: nodes cannot be added while this notice goes round
-			_offer_to_save.call_deferred(get_tree().quit)
+			_offer_to_save.call_deferred(_quit)
+
+
+func _quit() -> void:
+	recovery.finish()
+	get_tree().quit()
 
 
 # --- Song files -------------------------------------------------------------
@@ -290,6 +310,17 @@ func _show_name() -> void:
 	get_window().title = "%s%s - Riff Graph" % ["*" if is_unsaved() else "", song_name()]
 
 
+## Every second: unsaved work goes to the safety copy, if it changed.
+func _keep_safe() -> void:
+	if not is_unsaved():
+		recovery.drop()
+		return
+	var works := recovery.keep(_path, SongFile.to_text(song.blocks, grid.muted, grid.volumes, tray.riffs))
+	if _recovery_works and not works:
+		_notice("Your unsaved work can't be protected: the disk may be full. Save it soon.", 8000)
+	_recovery_works = works
+
+
 func _offer_to_save(then: Callable) -> void:
 	if not is_unsaved():
 		then.call()
@@ -362,9 +393,9 @@ func _hint(key: String) -> void:
 	_hint_key = key
 
 
-func _notice(words: String) -> void:
+func _notice(words: String, duration := 2500) -> void:
 	hint.text = words
-	_notice_until = Time.get_ticks_msec() + 2500
+	_notice_until = Time.get_ticks_msec() + duration
 
 
 func _button(words: String, action: Callable, tip := "") -> Button:

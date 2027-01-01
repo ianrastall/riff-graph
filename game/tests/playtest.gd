@@ -90,6 +90,10 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func _safe_copies() -> int:
+	return DirAccess.get_files_at(main.recovery._folder).size()
+
+
 ## Saving and opening through the buttons and keys; only Windows' own file window is faked.
 func _song_files(cell: Callable) -> void:
 	var song: Song = main.song
@@ -132,11 +136,15 @@ func _song_files(cell: Callable) -> void:
 	asked.clear()
 	await click(cell.call(0, 0), MOUSE_BUTTON_RIGHT)
 	check(main.is_unsaved() and root.title == "*First - Riff Graph", "an edit marks it unsaved")
+	await seconds(1.3)
+	check(_safe_copies() == 1, "and a safety copy is kept")
 	await key(KEY_Z, true)
 	check(not main.is_unsaved(), "undoing the edit clears the mark")
 	await click(cell.call(0, 0), MOUSE_BUTTON_RIGHT)
 	await key(KEY_S, true)
 	check(asked.is_empty() and not main.is_unsaved(), "Ctrl+S saves again without asking where")
+	await seconds(1.3)
+	check(_safe_copies() == 0, "and the safety copy is gone")
 	await key(KEY_Z, true)
 	await key(KEY_S, true)
 
@@ -218,6 +226,8 @@ func _song_files(cell: Callable) -> void:
 
 func _run() -> void:
 	main = load("res://main.tscn").instantiate()
+	var safe := DirAccess.create_temp("riff-graph-safe") # not the player's own
+	main.recovery = Recovery.new(safe.get_current_dir())
 	root.add_child(main)
 	await frames(5)
 	var song: Song = main.song

@@ -12,7 +12,7 @@ func _ready() -> void:
 		get_tree().change_scene_to_file.call_deferred("res://main.tscn")
 
 
-## For installer/test.ps1: plays for a moment, then exit code 0 if it was heard and any song named was opened.
+## For installer/test.ps1: plays for a moment and prints the song, then exit code 0 if it was heard and any song named was opened.
 func _check() -> void:
 	var main: Node = load("res://main.tscn").instantiate()
 	get_tree().root.add_child.call_deferred(main)
@@ -24,4 +24,5 @@ func _check() -> void:
 	var wanted: String = main.song_from(OS.get_cmdline_user_args())
 	if wanted:
 		ok = ok and main.song_name() == wanted.get_file().get_basename()
+	print("song: ", main.song_label.text)
 	get_tree().quit(0 if ok and loudest > 0.05 else 1)

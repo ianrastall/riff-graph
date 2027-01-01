@@ -1,0 +1,14 @@
+# Made here
+/build/
+/dist/
+/bin/
+/RiffGraph*Setup.exe
+.godot/
+/game/addons/riff_engine/bin/*
+
+# This computer's own
+/local.ps1
+/archive/
+
+# Recordings: tools/fetch_samples.py downloads exactly these again
+/assets/samples/*/

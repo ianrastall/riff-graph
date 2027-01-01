@@ -1,0 +1,12 @@
+// Internal: renders the starter riffs.
+#pragma once
+
+#include <stdint.h>
+
+#include "rg_kit.h"
+
+// Fills `lr` (total * 2 zeroed floats) with riff 1..RG_RIFFS. The first `body`
+// frames are the loop; the rest holds the ring-out. Starts and ends at silence.
+// Returns 0 if out of memory or a recorded note is missing from the kit.
+int rg_render_riff(int32_t riff, const rg_kit *kit, double sample_rate, uint32_t step_frames, float *lr,
+                   uint32_t body, uint32_t total);

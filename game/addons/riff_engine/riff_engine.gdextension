@@ -1,0 +1,6 @@
+[configuration]
+entry_symbol = "riff_engine_init"
+compatibility_minimum = "4.8"
+
+[libraries]
+windows.x86_64 = "res://addons/riff_engine/bin/riff_engine.dll"

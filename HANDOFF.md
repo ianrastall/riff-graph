@@ -4,7 +4,7 @@
 
 **0.3.0** adds eight tracks, each for one of eight families; 74 riffs (49 to 122), 31 of them in 3/4; songs in 3/4; riffs that snap to multiples of their own length; lead-ins; half time; the balance window; swapping a riff everywhere on its track; colours for what goes together; the user's own sounds; export as WAV; one calculated room for everything; and assembly for the inner loops.
 
-**Since 0.3.0**, on `main` and not released: songs of up to 1,024 bars instead of 16; double time; the Room slider; riffs rendered only when they are needed; and 262 more riffs (123 to 384), so that every family has 36 in 4/4 and 12 in 3/4. No recordings were added, so the download hardly grows.
+**0.4.0**, on `main` and not released: songs of up to 1,024 bars instead of 16; double time; the Room slider; riffs rendered only when they are needed; and 262 more riffs (123 to 384), so that every family has 36 in 4/4 and 12 in 3/4. No recordings were added, so the download hardly grows.
 
 ## How it fits together
 
@@ -78,14 +78,13 @@ That was at every start until 0.3.0. Now the engine starts in about 0.04 s and r
 
 - `build.ps1` – Release 36 of 36: the engine in 26 groups, among them 20,000 damaged sound kits and the assembly against the C; three of them once more with the C loops; and seven steps with Godot (import, arrangement, song files, balance, export, own sounds, recovery). The last one starts a second game and kills it in the middle of an edit. `build.ps1 Debug` – 29 of 29, the engine only. 0.2.0 was also built and passed from a fresh copy in another folder; this has not been repeated since.
 - `tests\play.ps1` – the whole game with simulated mouse and keys: 191 checks, passed at 1280 × 720, 1280 × 800 (the size the window opens at) and 1700 × 1000 (`-Resolution`). Its six parts run at the same time, each in a game of its own, in under a minute; `-Parts swaps` runs one.
-- `installer\test.ps1` – a trial installer with its own name, identity and file type: 20 of 20 for 0.3.0.
+- `installer\test.ps1` – a trial installer with its own name, identity and file type: 20 of 20 for 0.4.0.
 
 The last two use real windows on a desktop of their own, so nothing appears on the screen. The play test measures sound and timing as they happen: run it with nothing heavy beside it, or those checks can fail.
 
 ## Known gaps
 
 - Riffs 123 to 384, double time and the Room slider were only measured; nobody has listened to them yet. Riffs 49 to 122, lead-ins and half time: the author has listened to the whole, but not reported on each of them.
-- The changes since 0.3.0 have not been through an installer yet.
 - `riff_kit.bin` is 64 MB. GitHub warns above 50 and refuses above 100.
 - While playing, the engine ends in a soft limiter, and full songs reach it (distortion about -26 dB). Exported files do without, so they can sound a little quieter than the game.
 - Recovery was tried by killing the game, not with a real shutdown of Windows or a power cut. The last second of work can be lost.

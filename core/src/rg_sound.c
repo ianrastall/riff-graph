@@ -704,11 +704,11 @@ static double loudness(const float *lr, size_t frames, double rate) {
 
 // --- All of it -------------------------------------------------------------
 typedef struct fitting {
-    region g;
+    region g, as_is; // as_is: not taken apart, for what keeps its speed
     const rg_cut *cut;
     double out_rate;
     rg_sound *to;
-    int ok[2];
+    int ok[3];
     volatile long next;
 } fitting;
 
@@ -723,7 +723,7 @@ static void stretch_some(void *job) {
 }
 
 static int fit_one(const fitting *f, uint32_t body, riff_data *d) {
-    const region *g = &f->g;
+    const region *g = f->as_is.n && d == &f->to->at[0] ? &f->as_is : &f->g;
     const uint32_t tail = (uint32_t)(f->out_rate * 0.003); // runs on under whatever comes next, so that loops join
     const int64_t want = llround(body * pow(2.0, f->cut->semitones / 12.0) * g->rate / f->out_rate);
     const double speed = (double)want / body;
@@ -767,9 +767,9 @@ static int fit_one(const fitting *f, uint32_t body, riff_data *d) {
 
 static void fit_some(void *job) {
     fitting *f = job;
-    for (long n; (n = rg_next(&f->next)) < 2;) {
+    for (long n; (n = rg_next(&f->next)) < 3;) {
         const uint32_t body = (uint32_t)f->to->bars * rg_own_length(1, f->to->beats, (uint32_t)lround(f->out_rate));
-        f->ok[n] = n ? f->to->bars != 2 || fit_one(f, body * 2u, &f->to->half) : fit_one(f, body, &f->to->whole);
+        f->ok[n] = n == 1 ? f->to->bars != 2 || fit_one(f, body * 2u, &f->to->at[1]) : fit_one(f, n ? body / 2u : body, &f->to->at[n]);
     }
 }
 
@@ -780,27 +780,27 @@ rg_sound *rg_fit(const int16_t *lr, uint32_t frames, uint32_t rate, const rg_cut
     s->bars = cut->bars;
     s->beats = cut->beats;
     fitting f = {.cut = cut, .out_rate = out_rate, .to = s};
-    const int own_speed = cut->bars == 4 && cut->semitones == 0 && cut->length == rg_own_length(4, cut->beats, rate);
-    if (region_make(&f.g, lr, frames, rate, cut, !own_speed)) rg_in_parallel(fit_some, &f, 2);
+    const int own_speed = cut->semitones == 0 && cut->length == rg_own_length(cut->bars, cut->beats, rate);
+    if (region_make(&f.g, lr, frames, rate, cut, 1) && (!own_speed || region_make(&f.as_is, lr, frames, rate, cut, 0))) rg_in_parallel(fit_some, &f, 3);
     region_free(&f.g);
-    if (f.ok[0] && f.ok[1]) return s;
+    region_free(&f.as_is);
+    if (f.ok[0] && f.ok[1] && f.ok[2]) return s;
     rg_sound_free(s);
     return NULL;
 }
 
 void rg_sound_free(rg_sound *s) {
     if (!s) return;
-    free(s->whole.lr);
-    free(s->half.lr);
+    for (int i = 0; i < 3; ++i) free(s->at[i].lr);
     free(s);
 }
 
 uint32_t rg_sound_frames(const rg_sound *s, uint32_t *body) {
-    if (body) *body = s->whole.body;
-    return s->whole.total;
+    if (body) *body = s->at[0].body;
+    return s->at[0].total;
 }
 
 void rg_sound_read(const rg_sound *s, uint32_t from, uint32_t frames, float *lr) {
     memset(lr, 0, (size_t)frames * 2u * sizeof *lr);
-    rg_mix(lr, s->whole.lr + (size_t)from * 2u, frames, s->whole.scale, 0.0f);
+    rg_mix(lr, s->at[0].lr + (size_t)from * 2u, frames, s->at[0].scale, 0.0f);
 }

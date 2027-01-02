@@ -54,7 +54,7 @@ func _run() -> void:
 	var song_path := temporary.get_current_dir().path_join("Été \"1\".riffgraph".replace('"', "'"))
 	var riffs: Array = RiffEngine.new().get_riffs()
 	var bars := PackedInt32Array([0])
-	check(Song.HALF_TIME == RiffEngine.HALF_TIME, "the song and the engine agree on half time")
+	check(Song.HALF_TIME == RiffEngine.HALF_TIME and Song.DOUBLE_TIME == RiffEngine.DOUBLE_TIME, "the song and the engine agree on half and double time")
 	for info: Dictionary in riffs:
 		bars.append(info.bars if info.beats == 4 else -info.bars)
 	var nothing := Song.all_off()

@@ -76,7 +76,7 @@ struct rg_engine {
     double sample_rate;
     uint32_t beats, bar_frames;
     rg_room room;                                            // as are these:
-    riff_data riffs[RG_RIFFS + 1], halves[RG_RIFFS + 1]; // read-only once created; halves: in half time
+    riff_data riffs[3][RG_RIFFS + 1]; // read-only once created; by rg_speed()
 
     // Written by the control thread.
     atomic_i32 cells[RG_TRACKS][RG_BARS]; // riff | bar_in_riff << 16
@@ -209,39 +209,36 @@ const rg_riff_info *rg_get_riff(int32_t riff) {
 }
 
 uint32_t rg_riff_bars(int32_t riff) {
-    const rg_riff_info *info = rg_get_riff(riff & ~RG_HALF_TIME);
+    const rg_riff_info *info = rg_get_riff(riff & ~RG_SPEEDS);
     if (!info || riff < 0) return 0;
-    if (riff & RG_HALF_TIME) return info->bars == 2u ? 4u : 0u;
-    return info->bars;
+    return rg_bars_at_speed(info->bars, riff);
 }
 
 static int is_sound(int32_t riff) {
-    const int32_t id = riff & ~RG_HALF_TIME;
+    const int32_t id = riff & ~RG_SPEEDS;
     return id >= RG_FIRST_SOUND && id < RG_FIRST_SOUND + RG_SOUNDS;
 }
 
 static const riff_data *data_in(const rg_engine *e, const rg_sound *s, int32_t riff) {
-    if (!is_sound(riff)) return riff & RG_HALF_TIME ? &e->halves[riff & ~RG_HALF_TIME] : &e->riffs[riff];
-    if (!s) return NULL;
-    if (riff & RG_HALF_TIME) return s->half.lr ? &s->half : NULL; // four bars have none
-    return &s->whole;
+    if (!is_sound(riff)) return &e->riffs[rg_speed(riff)][riff & ~RG_SPEEDS];
+    return s && s->at[rg_speed(riff)].lr ? &s->at[rg_speed(riff)] : NULL; // four bars have no half time
 }
 
 // For the control thread. `riff` must be one that exists.
 static const riff_data *data_of(const rg_engine *e, int32_t riff) {
-    return data_in(e, is_sound(riff) ? a_load_s(&e->sounds[(riff & ~RG_HALF_TIME) - RG_FIRST_SOUND]) : NULL, riff);
+    return data_in(e, is_sound(riff) ? a_load_s(&e->sounds[(riff & ~RG_SPEEDS) - RG_FIRST_SOUND]) : NULL, riff);
 }
 
 // For the audio thread: NULL for a sound that has been taken away, or for none.
 static const riff_data *data_now(const rg_engine *e, int32_t riff) {
-    return riff ? data_in(e, is_sound(riff) ? e->now[(riff & ~RG_HALF_TIME) - RG_FIRST_SOUND] : NULL, riff) : NULL;
+    return riff ? data_in(e, is_sound(riff) ? e->now[(riff & ~RG_SPEEDS) - RG_FIRST_SOUND] : NULL, riff) : NULL;
 }
 
 uint32_t rg_bars_of(const rg_engine *e, int32_t riff) {
-    if (riff < 0 || !is_sound(riff)) return rg_riff_bars(riff) && rg_get_riff(riff & ~RG_HALF_TIME)->beats == e->beats ? rg_riff_bars(riff) : 0u;
-    const rg_sound *s = a_load_s(&e->sounds[(riff & ~RG_HALF_TIME) - RG_FIRST_SOUND]);
+    if (riff < 0 || !is_sound(riff)) return rg_riff_bars(riff) && rg_get_riff(riff & ~RG_SPEEDS)->beats == e->beats ? rg_riff_bars(riff) : 0u;
+    const rg_sound *s = a_load_s(&e->sounds[(riff & ~RG_SPEEDS) - RG_FIRST_SOUND]);
     if (!s) return 0;
-    return riff & RG_HALF_TIME ? (s->bars == 2 ? 4u : 0u) : (uint32_t)s->bars;
+    return rg_bars_at_speed((uint32_t)s->bars, riff);
 }
 
 // --- Building the riffs ----------------------------------------------------
@@ -259,11 +256,11 @@ static int build_riff(build *b, int32_t riff) {
     d->body = rg_riff_bars(riff) * e->bar_frames;
     d->total = d->body + e->bar_frames;
     const size_t samples = (size_t)d->total * 2u;
-    const rg_family family = rg_get_riff(riff & ~RG_HALF_TIME)->family;
+    const rg_family family = rg_get_riff(riff & ~RG_SPEEDS)->family;
     float *lr = calloc(samples, sizeof *lr);
     d->lr = malloc(samples * sizeof *d->lr);
-    const int ok = lr && d->lr && rg_render_riff(riff & ~RG_HALF_TIME, b->kit, e->sample_rate,
-                                                 riff & RG_HALF_TIME ? b->step * 2u : b->step, lr, d->body, d->total, &b->early[family]);
+    const int ok = lr && d->lr && rg_render_riff(riff & ~RG_SPEEDS, b->kit, e->sample_rate,
+                                                 (double)b->step * rg_riff_bars(riff) / rg_get_riff(riff & ~RG_SPEEDS)->bars, lr, d->body, d->total, &b->early[family]);
     if (ok) {
         d->room = rg_room_level(family);
         float top = 1e-9f;
@@ -284,9 +281,10 @@ static void build_places(void *job) {
 static void build_some(void *job) {
     build *b = job;
     for (;;) {
-        const int32_t n = a_add(&b->next, 1), riff = n % RG_RIFFS + 1;
-        if (n >= 2 * RG_RIFFS || a_load(&b->failed)) return;
-        const int32_t which = n < RG_RIFFS ? riff : riff | RG_HALF_TIME;
+        static const int32_t speeds[3] = {0, RG_HALF_TIME, RG_DOUBLE_TIME};
+        const int32_t n = a_add(&b->next, 1);
+        if (n >= 3 * RG_RIFFS || a_load(&b->failed)) return;
+        const int32_t which = (n % RG_RIFFS + 1) | speeds[n / RG_RIFFS];
         if (rg_bars_of(b->e, which) && !build_riff(b, which)) a_store(&b->failed, 1);
     }
 }
@@ -332,10 +330,8 @@ rg_engine *rg_create(double sample_rate, uint32_t beats, const void *kit_data, s
 
 void rg_destroy(rg_engine *e) {
     if (!e) return;
-    for (int r = 1; r <= RG_RIFFS; ++r) {
-        free(e->riffs[r].lr);
-        free(e->halves[r].lr);
-    }
+    for (int i = 0; i < 3; ++i)
+        for (int r = 1; r <= RG_RIFFS; ++r) free(e->riffs[i][r].lr);
     for (int i = 0; i < RG_SOUNDS; ++i) rg_sound_free(a_load_s(&e->sounds[i]));
     while (e->retired) {
         rg_sound *s = e->retired;
@@ -405,7 +401,7 @@ void rg_audition(rg_engine *e, int32_t riff) { a_store(&e->audition, rg_bars_of(
 // A sound that was replaced is freed once the audio thread cannot be using it: a call of rg_render() that began
 // after the change has been seen, and since then it has made more frames than the old sound needs to fade.
 void rg_set_sound(rg_engine *e, int32_t id, rg_sound *s) {
-    if (!is_sound(id) || (id & RG_HALF_TIME) || (s && (s->beats != (int32_t)e->beats || s->whole.body != (uint32_t)s->bars * e->bar_frames))) {
+    if (!is_sound(id) || (id & RG_SPEEDS) || (s && (s->beats != (int32_t)e->beats || s->at[0].body != (uint32_t)s->bars * e->bar_frames))) {
         rg_sound_free(s);
         return;
     }

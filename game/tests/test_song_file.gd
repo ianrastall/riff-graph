@@ -90,6 +90,10 @@ func _initialize() -> void:
 	var far: Array[Vector3i] = [Vector3i(0, 14, 2), Vector3i(3, 16, 1)]
 	var long_text := SongFile.to_text(far, off, Song.full_volumes(), off, RIFFS)
 	check('"version": 4' in long_text and SongFile.parse(long_text, BARS).get("blocks") == far, "a song longer than sixteen bars comes back whole")
+	var fast: Array[Vector3i] = [Vector3i(0, 3, 2 + Song.DOUBLE_TIME), Vector3i(0, 4, 3 + Song.DOUBLE_TIME)]
+	var fast_text := SongFile.to_text(fast, off, Song.full_volumes(), off, RIFFS)
+	check('"version": 4' in fast_text and SongFile.parse(fast_text, BARS).get("blocks") == fast, "so does one in double time")
+	check(SongFile.parse(fast_text.replace('"double_time": true', '"double_time": true, "half_time": true'), BARS).has("error") and SongFile.parse(fast_text.replace('"double_time": true', '"double_time": 1'), BARS).has("error") and SongFile.parse(fast_text.replace('"version": 4', '"version": 3'), BARS).has("error"), "a riff has one speed")
 	check(SongFile.parse(long_text.replace('"version": 4', '"version": 2'), BARS).has("error") and SongFile.parse(long_text.replace('"bar": 17', '"bar": 1025'), BARS).has("error"), "but not from an older game, nor past the longest there is")
 	var full: Array[Vector3i] = []
 	for i in Song.TRACKS * Song.BARS:
@@ -104,13 +108,13 @@ func _initialize() -> void:
 	rng.seed = 3
 	var legal := true
 	for i in 3000:
-		var bytes := (newer if i & 1 else text).to_ascii_buffer()
+		var bytes: PackedByteArray = [text, newer, fast_text][i % 3].to_ascii_buffer()
 		for k in rng.randi_range(1, 4):
 			bytes[rng.randi_range(0, bytes.size() - 1)] = rng.randi_range(32, 126)
 		var got := SongFile.parse(bytes.get_string_from_ascii(), BARS)
 		if not got.has("error"):
 			for b: Vector3i in got.blocks:
-				legal = legal and b.x in range(8) and Song.bars_of(b.z, BARS) > 0 and b.y >= 0 and b.y + Song.bars_of(b.z, BARS) <= 16
+				legal = legal and b.x in range(8) and Song.bars_of(b.z, BARS) > 0 and b.y >= 0 and b.y + Song.bars_of(b.z, BARS) <= Song.BARS
 	check(legal, "3000 randomly damaged files never give an illegal song")
 	print("FAILED: %d" % _failed if _failed else "all passed")
 	quit(_failed)

@@ -49,7 +49,9 @@ public:
     // Entry i describes riff i + 1: { name, family, bars, beats }.
     godot::Array get_riffs() const;
     // HALF_TIME added to the id of a two-bar riff means the same riff at half the speed.
+    // DOUBLE_TIME: at twice the speed, in half the bars.
     static constexpr int32_t HALF_TIME = RG_HALF_TIME;
+    static constexpr int32_t DOUBLE_TIME = RG_DOUBLE_TIME;
     // Loudest sample in each of `count` equal slices, 0..1, for drawing.
     godot::PackedFloat32Array get_riff_shape(int32_t riff, int32_t count) const;
 

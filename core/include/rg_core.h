@@ -20,6 +20,9 @@ extern "C" {
 // Added to the id of a two-bar riff: the same hits and notes, twice as far apart, so it lasts four bars.
 // Every function below that takes a riff takes these too, except rg_get_riff().
 #define RG_HALF_TIME 1024
+// Likewise at double speed, in half the bars: one for two, two for four.
+#define RG_DOUBLE_TIME 2048
+#define RG_SPEEDS (RG_HALF_TIME | RG_DOUBLE_TIME)
 
 typedef enum rg_family { RG_DRUMS = 0, RG_BASS, RG_CHORDS, RG_LEAD, RG_PERCUSSION, RG_STRINGS, RG_WINDS, RG_WORLD } rg_family;
 

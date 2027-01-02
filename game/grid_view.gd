@@ -495,4 +495,10 @@ func _draw_block(b: Vector3i) -> void:
 		wave = wave.slice(from * wave.size() / bars, to * wave.size() / bars)
 	var tall := r.size.y >= 46.0 # room for the name above the wave; otherwise it is written over a fainter one
 	Style.shape(self, Rect2(r.position + Vector2(4.0, 20.0), r.size - Vector2(8.0, 24.0)) if tall else r.grow(-4.0), wave, color * Color(1, 1, 1, 0.8 if tall else 0.4))
-	Style.fitted(self, Vector2(r.position.x + 6.0, r.position.y + 15.0 if tall else r.get_center().y + 5.0), info.name + (" ½" if b.z != Song.plain(b.z) else ""), 13, Style.INK, r.size.x - 9.0)
+	var sign := Song.speed_sign(b.z)
+	var base := r.position.y + 15.0 if tall else r.get_center().y + 5.0
+	if r.size.x < 80.0 and sign: # its name gives way
+		Style.text(self, Vector2(r.end.x - 17.0, base), sign.strip_edges(), 12, Style.INK)
+		Style.fitted(self, Vector2(r.position.x + 4.0, base), info.name, 12, Style.INK, r.size.x - 22.0)
+	else:
+		Style.fitted(self, Vector2(r.position.x + 6.0, base), info.name + sign, 13, Style.INK, r.size.x - 9.0)

@@ -75,7 +75,7 @@ const rg_profile *RiffEngine::profile(int32_t riff) {
     if (profiles_.empty()) { // all that are built in, the first time one is wanted
         std::vector<int32_t> riffs;
         for (int32_t r = 1; r <= RG_RIFFS; ++r)
-            for (int32_t id : {r, r | RG_HALF_TIME})
+            for (int32_t id : {r, r | RG_HALF_TIME, r | RG_DOUBLE_TIME})
                 if (rg_bars_of(engine_.get(), id)) riffs.push_back(id);
         std::vector<rg_profile *> made(riffs.size());
         rg_profiles_of(engine_.get(), riffs.data(), static_cast<int>(riffs.size()), made.data());
@@ -111,6 +111,7 @@ void RiffEngine::set_sound(int32_t id, const Ref<RiffSound> &sound) {
     NEED_ENGINE_VOID();
     profiles_.erase(id);
     profiles_.erase(id | RG_HALF_TIME);
+    profiles_.erase(id | RG_DOUBLE_TIME);
     rg_set_sound(engine_.get(), id, sound.is_valid() ? sound->take() : nullptr);
 }
 void RiffEngine::set_lead(int32_t track, int32_t bar, int32_t riff) { NEED_ENGINE_VOID(); rg_set_lead(engine_.get(), track, bar, riff); }
@@ -216,6 +217,7 @@ void RiffEngine::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_riff_shape", "riff", "count"), &RiffEngine::get_riff_shape);
     ClassDB::bind_method(D_METHOD("set_cell", "track", "bar", "riff", "bar_in_riff"), &RiffEngine::set_cell);
     BIND_CONSTANT(HALF_TIME);
+    BIND_CONSTANT(DOUBLE_TIME);
     ClassDB::bind_method(D_METHOD("get_match", "riff", "others"), &RiffEngine::get_match);
     ClassDB::bind_method(D_METHOD("set_sound", "id", "sound"), &RiffEngine::set_sound);
     BIND_CONSTANT(ALL_TRACKS);

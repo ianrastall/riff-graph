@@ -18,8 +18,8 @@
 
 typedef struct canvas {
     float *lr;
-    uint32_t body, total, step;
-    double sr;
+    uint32_t body, total;
+    double step, sr;
     uint32_t rng;
     const rg_kit *kit;
     int missing; // a recorded note was not in the kit
@@ -1343,7 +1343,7 @@ static int write_riff(canvas *c, int32_t riff) {
     }
 }
 
-int rg_render_riff(int32_t riff, const rg_kit *kit, double sample_rate, uint32_t step_frames, float *lr,
+int rg_render_riff(int32_t riff, const rg_kit *kit, double sample_rate, double step_frames, float *lr,
                    uint32_t body, uint32_t total, const rg_early *early) {
     // Peak level per riff: in the room, each is as loud as the rest of its family, and four of them together sit just
     // under the soft clip.

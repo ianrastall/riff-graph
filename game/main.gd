@@ -18,6 +18,7 @@ const HINTS := {
 	"adjust": "Click to choose the part of the recording that is used, its tempo and its key.",
 	"add": "Click to add a WAV, MP3, FLAC or M4A file of your own.",
 	"half": "Half time: the same hits, twice as far apart (or press H).",
+	"double": "Double time: twice as fast, in half the bars (or press D).",
 	"family": "Click to see these riffs.",
 }
 
@@ -154,7 +155,7 @@ func _ready() -> void:
 	sound_window.listen_toggled.connect(func() -> void: _listen_to(0))
 	sound_window.closed.connect(func() -> void: _listen_to(0))
 	tray.pointed.connect(_hint)
-	tray.half_pressed.connect(toggle_half)
+	tray.speed_pressed.connect(toggle_speed)
 	tray.picked.connect(func(riff: int) -> void:
 		if swapping.y:
 			swap_for(riff)
@@ -273,7 +274,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif key == KEY_END:
 		grid.scroll_to(song.loop_bars() - Style.BARS_SHOWN + 4)
 	elif key == KEY_H and brush:
-		toggle_half(brush)
+		toggle_speed(brush, Song.HALF_TIME)
+	elif key == KEY_D and brush:
+		toggle_speed(brush, Song.DOUBLE_TIME)
 	elif key == KEY_B:
 		toggle_balance()
 	elif key == KEY_ESCAPE and sound_window.visible:
@@ -599,8 +602,8 @@ func _show_matches() -> void:
 	tray.matches.clear()
 	for id in range(1, _riffs.size() + 1):
 		if _riffs[id - 1].family == tray.family:
-			for riff in [id, id + Song.HALF_TIME]:
-				tray.matches[riff] = engine.get_match(riff, _heard_with(riff))
+			for speed: int in Song.SPEEDS:
+				tray.matches[id + speed] = engine.get_match(id + speed, _heard_with(id))
 	tray.queue_redraw()
 
 
@@ -804,12 +807,12 @@ func toggle_lead(track: int) -> void:
 	_show_name()
 
 
-## Switches a two-bar riff between its own speed and half of it, in the tray and in hand.
-func toggle_half(riff: int) -> void:
-	if not song.length(Song.plain(riff) + Song.HALF_TIME):
+## Switches a riff between its own speed and this one, in the tray and in hand.
+func toggle_speed(riff: int, speed: int) -> void:
+	var other := Song.plain(riff) + (0 if Song.speed_of(riff) == speed else speed)
+	if not song.length(other):
 		return
-	var other := riff ^ Song.HALF_TIME
-	tray.set_half(other)
+	tray.set_speed(other)
 	if brush == riff:
 		set_brush(other)
 

@@ -792,7 +792,7 @@ func _basics(cell: Callable, tile: Callable) -> void:
 	# Half time: a two-bar riff at half the speed.
 	var slow_button := func(riff: int) -> Vector2:
 		await tile.call(riff)
-		return tray.global_position + tray.half_rect(riff).get_center()
+		return tray.global_position + tray.speed_rect(riff, Song.HALF_TIME).get_center()
 	var heard: Array[int] = []
 	var note_hover := func(riff: int) -> void: heard.append(riff)
 	tray.hovered.connect(note_hover)
@@ -818,6 +818,31 @@ func _basics(cell: Callable, tile: Callable) -> void:
 	main.set_brush(6)
 	await key(KEY_H)
 	check(main.brush == 6, "a four-bar riff has no half time")
+
+	# Double time: any riff, in half the bars.
+	var fast := 3 + Song.DOUBLE_TIME
+	await tile.call(3)
+	var fast_button := tray.global_position + tray.speed_rect(3, Song.DOUBLE_TIME).get_center()
+	await move(fast_button)
+	check(main.hint.text.begins_with("Double time"), "the double-time button explains itself")
+	await click(fast_button)
+	check(heard[-1] == fast, "and lets you hear it so")
+	await shot("double_time")
+	await click(await tile.call(3))
+	await click(cell.call(6, 9))
+	await click(cell.call(6, 11))
+	check(song.block_at(6, 9) == Vector3i(6, 9, fast) and song.block_at(6, 10) == Song.NONE and song.block_at(6, 11) == Vector3i(6, 11, fast), "a two-bar riff then fills one bar, and starts on any")
+	await key(KEY_H)
+	check(main.brush == slow, "from there H goes to half time")
+	await key(KEY_D)
+	await key(KEY_D)
+	check(main.brush == 3, "and D to double time and back")
+	main.set_brush(6)
+	await key(KEY_D)
+	await click(cell.call(1, 14))
+	check(song.block_at(1, 15) == Vector3i(1, 14, 6 + Song.DOUBLE_TIME), "a four-bar riff fills two")
+	await shot("double_placed")
+	await key(KEY_D)
 	tray.hovered.disconnect(note_hover)
 
 

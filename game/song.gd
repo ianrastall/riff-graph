@@ -8,6 +8,8 @@ const TRACKS := 8
 const BARS := 1024 ## the longest song: the engine's BARS
 const STEPS_BACK := 300 ## that can be undone
 const HALF_TIME := 1024 ## added to the id of a two-bar riff, it lasts four: the engine's HALF_TIME
+const DOUBLE_TIME := 2048 ## added to the id of any riff, it lasts half as long
+const SPEEDS := [0, HALF_TIME, DOUBLE_TIME]
 const LOUDEST := 125 ## track volume in percent; 100 is as recorded
 const NONE := Vector3i(-1, -1, 0)
 
@@ -110,7 +112,17 @@ static func bars_for(all: PackedInt32Array, beats_in_bar: int) -> PackedInt32Arr
 
 ## The id of a riff whatever its speed.
 static func plain(riff: int) -> int:
-	return riff & ~HALF_TIME
+	return riff & ~(HALF_TIME | DOUBLE_TIME)
+
+
+## What is added to its id for its speed: one of SPEEDS, or something that is no speed.
+static func speed_of(riff: int) -> int:
+	return riff - plain(riff)
+
+
+## What goes after its name.
+static func speed_sign(riff: int) -> String:
+	return {HALF_TIME: " ½", DOUBLE_TIME: " ×2"}.get(speed_of(riff), "")
 
 
 ## Length in bars of a riff at its speed; 0 if there is no such riff.
@@ -118,9 +130,14 @@ static func bars_of(riff: int, lengths: PackedInt32Array) -> int:
 	var id := plain(riff)
 	if riff <= 0 or id <= 0 or id >= lengths.size():
 		return 0
-	if riff == id:
-		return lengths[id]
-	return 4 if lengths[id] == 2 else 0
+	match riff - id:
+		0:
+			return lengths[id]
+		HALF_TIME:
+			return 4 if lengths[id] == 2 else 0
+		DOUBLE_TIME:
+			return lengths[id] / 2
+	return 0
 
 
 func length(riff: int) -> int:
@@ -202,11 +219,13 @@ func count_of(track: int, riff: int) -> int:
 	return blocks.filter(func(b: Vector3i) -> bool: return b.x == track and plain(b.z) == plain(riff)).size()
 
 
-## The song with one riff in place of another, wherever that is on the track. Where four bars come for two, they take the
-## whole phrase if nothing else is in it, and otherwise the old riff stays. Two for four come twice.
+## The song with one riff in place of another, wherever that is on the track, each block at its speed if the new riff has
+## it. A shorter one comes as often as there is room. A longer one goes to the line it belongs on, if nothing else is in
+## its way; otherwise the old riff stays.
 func swapped(track: int, from: int, to: int) -> Array[Vector3i]:
+	if not takes(track, to, plain(from)):
+		return blocks.duplicate()
 	var result: Array[Vector3i] = []
-	var added := {}
 	var old: Array[Vector3i] = []
 	for b in blocks:
 		if b.x == track and plain(b.z) == plain(from):
@@ -214,27 +233,38 @@ func swapped(track: int, from: int, to: int) -> Array[Vector3i]:
 		else:
 			result.append(b)
 	old.sort()
-	if not takes(track, to, plain(from)):
-		return blocks.duplicate()
-	var short := riff_bars[plain(to)] == 2
-	for b in old:
-		var news: Array[Vector3i] = []
-		if short and length(b.z) == 2:
-			news = [Vector3i(track, b.y, plain(to))]
-		elif short and b.z != plain(b.z):
-			news = [Vector3i(track, b.y, plain(to) + HALF_TIME)]
-		elif short:
-			news = [Vector3i(track, b.y, plain(to)), Vector3i(track, b.y + 2, plain(to))]
-		elif length(b.z) == 4:
-			news = [Vector3i(track, b.y, plain(to))]
-		else:
-			var start := b.y / 4 * 4
-			var others := range(start, start + 4).any(func(bar: int) -> bool: return not plain(block_at(track, bar).z) in [0, plain(from)])
-			news = [b if others else Vector3i(track, start, plain(to))]
-		for block in news:
-			if not added.has(block):
-				added[block] = true
-				result.append(block)
+	var stays := {} # blocks of the old riff that have to
+	var news: Array[Vector3i] = []
+	var again := true
+	while again: # one that stays can be in the way of another
+		again = false
+		news.clear()
+		var taken := {} # bar -> the block there; so far what does not grow
+		var growing := {} # old block -> the new one
+		for b in old:
+			var riff := plain(to) + speed_of(b.z)
+			if not length(riff):
+				riff = plain(to)
+			var long := length(riff)
+			if not stays.has(b) and long > length(b.z):
+				growing[b] = Vector3i(track, b.y / long * long, riff)
+				continue
+			for i in 1 if stays.has(b) else length(b.z) / long:
+				news.append(b if stays.has(b) else Vector3i(track, b.y + i * long, riff))
+			for bar in range(b.y, b.y + length(b.z)):
+				taken[bar] = b
+		for b: Vector3i in growing:
+			var block: Vector3i = growing[b]
+			var places := range(block.y, block.y + length(block.z))
+			if places.any(func(bar: int) -> bool: return taken.get(bar, block) != block or not plain(block_at(track, bar).z) in [0, plain(from)]):
+				stays[b] = true
+				again = true
+				continue
+			if taken.get(block.y) != block: # several old ones can become the same new one
+				news.append(block)
+			for bar: int in places:
+				taken[bar] = block
+	result.append_array(news)
 	return result
 
 

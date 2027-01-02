@@ -4,8 +4,8 @@ extends Control
 
 signal hovered(riff: int) ## 0 when the mouse leaves
 signal picked(riff: int)
-signal half_pressed(riff: int) ## the riff as it is now, before its speed changes
-signal pointed(what: String) ## "half", "adjust", "add", "family", "tray" or ""
+signal speed_pressed(riff: int, speed: int) ## the riff as it is now, and the button: Song.HALF_TIME or DOUBLE_TIME
+signal pointed(what: String) ## "half", "double", "adjust", "add", "family", "tray" or ""
 signal add_pressed
 signal family_shown
 signal adjust_pressed(riff: int)
@@ -17,10 +17,10 @@ const GAP := 8.0
 const COLUMNS := 5
 const TILE := 32.0
 const ROW := TILE + 4.0
-const SQUARES := 44.0 ## room at the right end of a tile for the squares that count its bars
+const SQUARES := 32.0 ## room at the right end of a tile for the squares that count its bars
 const BAR := 20.0 ## strip for the scroll bar, right of the tiles
 const FADE := 14.0
-const HALF := Vector2(24.0, 20.0) ## size of the half-time button
+const SPEED := Vector2(24.0, 20.0) ## size of the buttons for half and double time
 const ADJUST := Vector2(50.0, 20.0)
 
 var riffs: Array = []
@@ -31,7 +31,7 @@ var _hover := 0
 var _over := "" ## what `pointed` last said
 var _over_family := -1
 var _carrying := false
-var _half := {} ## riffs switched to half time
+var _speed := {} ## riffs switched to another speed -> which
 var matches := {} ## riff -> how it goes with the song, as RiffEngine.get_match()
 var swapping := 0 ## the riff that another one is to replace, or 0
 var _places := {} ## riff -> (column, row) within its family
@@ -66,7 +66,7 @@ func arrange() -> void:
 			_places[id] = Vector2i(_counts[f] % COLUMNS, _counts[f] / COLUMNS)
 			_counts[f] += 1
 		else:
-			_half.erase(id)
+			_speed.erase(id)
 	_counts[Style.MY_SOUNDS] += 1 # the tile for adding one
 	_scroll_to(_goal, true)
 	if not _carrying and _mouse.x >= 0.0:
@@ -75,15 +75,15 @@ func arrange() -> void:
 
 ## This riff at the speed it is set to.
 func at_speed(id: int) -> int:
-	return id + (Song.HALF_TIME if _half.has(id) else 0)
+	return id + _speed.get(id, 0)
 
 
-func set_half(riff: int) -> void:
+func set_speed(riff: int) -> void:
 	var id := Song.plain(riff)
 	if riff == id:
-		_half.erase(id)
+		_speed.erase(id)
 	else:
-		_half[id] = true
+		_speed[id] = Song.speed_of(riff)
 	if _hover and Song.plain(_hover) == id:
 		_set_hover(riff)
 	queue_redraw()
@@ -126,7 +126,7 @@ func _is_on_add(at: Vector2) -> bool:
 ## The button that opens the window for a sound.
 func adjust_rect(riff: int) -> Rect2:
 	var r := tile_rect(riff)
-	return Rect2(Vector2(r.end.x - SQUARES - HALF.x - 6.0 - ADJUST.x, r.get_center().y - ADJUST.y * 0.5), ADJUST)
+	return Rect2(Vector2(r.end.x - SQUARES - SPEED.x * 2.0 - 9.0 - ADJUST.x, r.get_center().y - ADJUST.y * 0.5), ADJUST)
 
 
 func _adjust_at(at: Vector2) -> int:
@@ -134,9 +134,14 @@ func _adjust_at(at: Vector2) -> int:
 	return riff if Sounds.is_id(riff) and adjust_rect(riff).grow(3.0).has_point(at) else 0
 
 
-func half_rect(riff: int) -> Rect2:
+## The button for half or double time.
+func speed_rect(riff: int, speed: int) -> Rect2:
 	var r := tile_rect(riff)
-	return Rect2(Vector2(r.end.x - SQUARES - HALF.x, r.get_center().y - HALF.y * 0.5), HALF)
+	return Rect2(Vector2(r.end.x - SQUARES - SPEED.x * (1.0 if speed == Song.DOUBLE_TIME else 2.0) - (0.0 if speed == Song.DOUBLE_TIME else 3.0), r.get_center().y - SPEED.y * 0.5), SPEED)
+
+
+func _has(riff: int, speed: int) -> bool:
+	return speed == Song.DOUBLE_TIME or riffs[Song.plain(riff) - 1].bars == 2
 
 
 func hovered_riff() -> int:
@@ -152,14 +157,18 @@ func riff_at(at: Vector2) -> int:
 	return 0
 
 
-func _half_at(at: Vector2) -> int:
+## The speed whose button is there, or 0.
+func _speed_at(at: Vector2) -> int:
 	var riff := riff_at(at)
-	return riff if riff and riffs[Song.plain(riff) - 1].bars == 2 and half_rect(riff).grow(3.0).has_point(at) else 0
+	for speed: int in [Song.HALF_TIME, Song.DOUBLE_TIME]:
+		if riff and _has(riff, speed) and speed_rect(riff, speed).grow_individual(1.0, 4.0, 1.0, 4.0).has_point(at):
+			return speed
+	return 0
 
 
 ## Shows the riff's family at the riff's speed, and glides just far enough to see the whole tile.
 func reveal(riff: int) -> void:
-	set_half(riff)
+	set_speed(riff)
 	show_family(riffs[Song.plain(riff) - 1].family)
 	var top: float = _places[Song.plain(riff)].y * ROW
 	_scroll_to(clampf(_goal, top + TILE - _view(), top))
@@ -224,8 +233,8 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			var riff := riff_at(event.position)
-			if _half_at(event.position):
-				half_pressed.emit(riff)
+			if _speed_at(event.position):
+				speed_pressed.emit(riff, _speed_at(event.position))
 			elif _adjust_at(event.position):
 				adjust_pressed.emit(riff)
 			elif _is_on_add(event.position):
@@ -268,7 +277,7 @@ func _family_at(at: Vector2) -> int:
 func _look() -> void:
 	_set_hover(riff_at(_mouse))
 	_over_family = _family_at(_mouse)
-	_point("half" if _half_at(_mouse) else ("adjust" if _adjust_at(_mouse) else ("add" if _is_on_add(_mouse) else "tray" if _hover else ("family" if _over_family >= 0 else ""))))
+	_point({Song.HALF_TIME: "half", Song.DOUBLE_TIME: "double"}[_speed_at(_mouse)] if _speed_at(_mouse) else ("adjust" if _adjust_at(_mouse) else ("add" if _is_on_add(_mouse) else "tray" if _hover else ("family" if _over_family >= 0 else ""))))
 	queue_redraw()
 
 
@@ -304,20 +313,24 @@ func _draw() -> void:
 		Style.panel(self, r, fill, Style.INK if held else color * Color(1, 1, 1, 0.35), 2 if held else 1)
 		if goes.y:
 			Style.panel(self, Rect2(r.position + Vector2(5.0, 7.0), Vector2(4.0, r.size.y - 14.0)), Style.MATCH_COLORS[goes.x], Color.TRANSPARENT, 0, 2)
-		Style.fitted(self, r.position + Vector2(15.0, r.size.y * 0.5 + 5.0), info.name, 15, Color(Style.INK, 0.5) if goes.x == 0 and not lit else Style.INK, 88.0 if family == Style.MY_SOUNDS else 102.0)
+		Style.fitted(self, r.position + Vector2(15.0, r.size.y * 0.5 + 5.0), info.name, 15, Color(Style.INK, 0.5) if goes.x == 0 and not lit else Style.INK, 78.0 if family == Style.MY_SOUNDS else 102.0)
 		# One square per bar says how long the riff is, in the grid's own units.
-		var bars: int = 4 if riff != id else info.bars
+		var bars: int = {Song.HALF_TIME: info.bars * 2, Song.DOUBLE_TIME: info.bars / 2}.get(Song.speed_of(riff), info.bars)
 		for b in bars:
-			draw_rect(Rect2(r.end.x - 7.0 - (bars - b) * 8.0, r.get_center().y - 3.0, 6.0, 6.0), color)
+			draw_rect(Rect2(r.end.x - 5.0 - (bars - b) * 6.0, r.get_center().y - 2.5, 4.5, 5.0), color)
 		var right := SQUARES
-		if info.bars == 2:
-			right += HALF.x + 6.0
-			var button := half_rect(id)
-			var on_it := lit and _over == "half"
-			Style.panel(self, button, color if riff != id else Style.PAPER.lerp(color, 0.12), Style.INK if on_it else color * Color(1, 1, 1, 0.5), 1, 4)
-			Style.text(self, button.position + Vector2(5.0, 15.0), "½", 15, Style.PAPER if riff != id else Style.INK_DIM)
+		for speed: int in [Song.HALF_TIME, Song.DOUBLE_TIME]:
+			if not _has(id, speed):
+				continue
+			right += SPEED.x + 3.0
+			var button := speed_rect(id, speed)
+			var on := Song.speed_of(riff) == speed
+			var on_it := lit and _over == ("half" if speed == Song.HALF_TIME else "double")
+			Style.panel(self, button, color if on else Style.PAPER.lerp(color, 0.12), Style.INK if on_it else color * Color(1, 1, 1, 0.5), 1, 4)
+			Style.text(self, button.position + Vector2(5.0 if speed == Song.HALF_TIME else 3.5, 15.0), Song.speed_sign(speed).strip_edges(), 15 if speed == Song.HALF_TIME else 14, Style.PAPER if on else Style.INK_DIM)
+		right += 3.0
 		if family == Style.MY_SOUNDS:
-			right = SQUARES + HALF.x + 6.0 + ADJUST.x + 6.0
+			right = SQUARES + SPEED.x * 2.0 + 9.0 + ADJUST.x + 6.0
 			var button := adjust_rect(id)
 			Style.panel(self, button, Style.PAPER.lerp(color, 0.12), Style.INK if lit and _over == "adjust" else color * Color(1, 1, 1, 0.5), 1, 4)
 			Style.text(self, button.position + Vector2(6.0, 14.0), "Adjust", 13, Style.INK_DIM)

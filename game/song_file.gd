@@ -3,7 +3,8 @@ class_name SongFile
 ## A file is checked completely before any of it is used.
 
 const EXTENSION := "riffgraph"
-const VERSION := 4 ## 4: longer than 16 bars. 3: with sounds of the player's own; their recordings follow the text, after a zero byte; or in three
+const VERSION := 4 ## 4: longer than 16 bars, or with riffs in double time. 3: with sounds of the player's own; their recordings follow the text, after a zero byte; or in three
+const SPEED_WORDS := {0: "", Song.HALF_TIME: ' "half_time": true,', Song.DOUBLE_TIME: ' "double_time": true,'}
 const FIRST_BARS := 16 ## before version 4
 const FIRST_TRACKS := 4 ## version 1 had this many
 const BIGGEST := 1 << 22 ## bytes of text; the longest song, full of short riffs, is under 1 MB
@@ -17,13 +18,13 @@ static func to_text(blocks: Array[Vector3i], muted: Array[bool], volumes: Array[
 	var old := not leads.has(true)
 	var long := false
 	for b in sorted:
-		long = long or b.y >= FIRST_BARS
+		long = long or b.y >= FIRST_BARS or Song.speed_of(b.z) == Song.DOUBLE_TIME
 		# The number is what counts; the name is there for people reading the file.
 		var id := Song.plain(b.z)
 		if sounds.has(id):
-			lines.append('    {"track": %d, "bar": %d, "sound": %d,%s "name": %s}' % [b.x + 1, b.y + 1, id - Sounds.FIRST + 1, ' "half_time": true,' if b.z != id else "", JSON.stringify(sounds[id].name)])
+			lines.append('    {"track": %d, "bar": %d, "sound": %d,%s "name": %s}' % [b.x + 1, b.y + 1, id - Sounds.FIRST + 1, SPEED_WORDS[Song.speed_of(b.z)], JSON.stringify(sounds[id].name)])
 			continue
-		lines.append('    {"track": %d, "bar": %d, "riff": %d,%s "name": %s}' % [b.x + 1, b.y + 1, id, ' "half_time": true,' if b.z != id else "", JSON.stringify(riffs[id - 1].name)])
+		lines.append('    {"track": %d, "bar": %d, "riff": %d,%s "name": %s}' % [b.x + 1, b.y + 1, id, SPEED_WORDS[Song.speed_of(b.z)], JSON.stringify(riffs[id - 1].name)])
 		old = old and b.z == id and b.x < FIRST_TRACKS
 	# A song that uses nothing newer stays a version 1 file, which older games open too.
 	for t in range(FIRST_TRACKS, Song.TRACKS):
@@ -119,9 +120,10 @@ static func parse(text: String, riff_bars: PackedInt32Array, recordings := Packe
 			return damaged
 		var which: int = Sounds.FIRST + int(b.sound) - 1 if b.has("sound") else int(b.riff)
 		var half: Variant = b.get("half_time", false)
-		if not half is bool:
+		var double: Variant = b.get("double_time", false)
+		if not half is bool or not double is bool or (double and int(data.version) < 4):
 			return damaged
-		var block := Vector3i(int(b.track) - 1, int(b.bar) - 1, which + (Song.HALF_TIME if half else 0))
+		var block := Vector3i(int(b.track) - 1, int(b.bar) - 1, which + (Song.HALF_TIME if half else 0) + (Song.DOUBLE_TIME if double else 0))
 		var bars := Song.bars_of(block.z, riff_bars)
 		if not bars:
 			return damaged

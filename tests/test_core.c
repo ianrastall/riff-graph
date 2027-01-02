@@ -68,12 +68,18 @@ static float peak_of(const float *a, size_t samples) {
     return m;
 }
 
+// Every riff at every speed: n from 0 up to 3 * RG_RIFFS.
+static int32_t riff_no(int n) {
+    static const int32_t speeds[3] = {0, RG_HALF_TIME, RG_DOUBLE_TIME};
+    return (n / 3 + 1) | speeds[n % 3];
+}
+
 static void test_riffs(uint32_t beats) {
     g_beats = beats;
     rg_engine *e = new_engine();
     g_beats = 4;
-    for (int n = 2; n < 2 * RG_RIFFS + 2; ++n) {
-        const int r = n / 2 | ((n & 1) ? RG_HALF_TIME : 0);
+    for (int n = 0; n < 3 * RG_RIFFS; ++n) {
+        const int32_t r = riff_no(n);
         if (!rg_bars_of(e, r)) continue;
         uint32_t body, total;
         float *s = samples_of(e, r, &body, &total);
@@ -84,7 +90,7 @@ static void test_riffs(uint32_t beats) {
         double energy = 0;
         for (size_t i = 0; i < (size_t)body * 2u; ++i) energy += (double)s[i] * s[i];
         CHECK(finite && first < 0.002f && last < 0.001f && top > 0.1f && top < 0.8f,
-              "%-15s %s%u bar  peak %.2f  rms %.3f  starts %.4f  ends %.4f", rg_get_riff(n / 2)->name, (n & 1) ? "half time " : "",
+              "%-15s %s%u bar  peak %.2f  rms %.3f  starts %.4f  ends %.4f", rg_get_riff(n / 3 + 1)->name, n % 3 == 1 ? "half time " : n % 3 ? "double time " : "",
               rg_riff_bars(r), top, sqrt(energy / (body * 2.0)), first, last);
         free(s);
     }
@@ -303,9 +309,17 @@ static void test_half_time(void) {
         worst = fmin(worst, alike(s + (size_t)step * kicks[i] * 2u, slow + (size_t)step * kicks[i] * 4u, step * 2u));
     CHECK(worst > 0.9, "the same hits, not slowed down, come at twice the distance (%.3f alike)", worst);
     CHECK(!rg_riff_bars(6 | RG_HALF_TIME) && !rg_riff_bars(RG_HALF_TIME) && !rg_riff_bars(-1) && !rg_riff_bars(-1023) &&
-              !rg_riff_frames(e, 6 | RG_HALF_TIME, NULL) && !rg_riff_bars(2048 | 1),
+              !rg_riff_frames(e, 6 | RG_HALF_TIME, NULL) && !rg_riff_bars(4096 | 1),
           "a four-bar riff has no half time");
-    free(s); free(slow);
+
+    uint32_t fast_body, fast_total;
+    float *fast = samples_of(e, 1 | RG_DOUBLE_TIME, &fast_body, &fast_total);
+    worst = 1.0;
+    for (int i = 0; i < 4; ++i) // up to where the next hit may be
+        worst = fmin(worst, alike(s + (size_t)step * kicks[i] * 2u, fast + (size_t)step * kicks[i], step / 2u));
+    CHECK(fast_body == body / 2u && fast_total == body && worst > 0.8, "in double time they come twice as fast, in half the bars (%.3f alike)", worst);
+    CHECK(rg_riff_bars(6 | RG_DOUBLE_TIME) == 2 && !rg_riff_bars(1 | RG_SPEEDS) && !rg_riff_bars(RG_DOUBLE_TIME), "a four-bar riff has a double time, and no riff both");
+    free(s); free(slow); free(fast);
     rg_destroy(e);
 }
 
@@ -583,8 +597,8 @@ static void test_riffs_either_way(void) {
         build[i] = (double)(clock() - t0) / CLOCKS_PER_SEC;
     }
     int same = 1;
-    for (int n = 2; n < 2 * RG_RIFFS + 2 && same; ++n) {
-        const int r = n / 2 | ((n & 1) ? RG_HALF_TIME : 0);
+    for (int n = 0; n < 3 * RG_RIFFS && same; ++n) {
+        const int32_t r = riff_no(n);
         if (!rg_bars_of(e[0], r)) continue;
         uint32_t body, total;
         float *s[2];
@@ -1096,7 +1110,7 @@ static void test_sounds(void) {
     rg_set_cell(e, 0, 0, ID, 0);
     rg_set_sound(e, ID, rg_fit(pcm, frames, rate, &two, g_rate));
     rg_set_room(e, 0.0f);
-    CHECK(rg_bars_of(e, ID) == 2 && rg_bars_of(e, ID | RG_HALF_TIME) == 4 && !rg_bars_of(e, ID + 1), "then it is a riff like any other, half time and all");
+    CHECK(rg_bars_of(e, ID) == 2 && rg_bars_of(e, ID | RG_HALF_TIME) == 4 && rg_bars_of(e, ID | RG_DOUBLE_TIME) == 1 && !rg_bars_of(e, ID + 1), "then it is a riff like any other, half time and all");
     for (int b = 0; b < 2; ++b) rg_set_cell(e, 0, b, ID, b);
     for (int b = 0; b < 4; ++b) rg_set_cell(e, 1, b, 1, b % 2);
     rg_set_muted(e, 1, 1);

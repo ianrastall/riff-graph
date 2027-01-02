@@ -65,6 +65,12 @@ func _initialize() -> void:
 	h.place(0, 6, 2)
 	check(h.blocks == [Vector3i(0, 6, 2)], "its own speed is a different riff to the grid")
 
+	var fast := 2 + Song.DOUBLE_TIME
+	check(h.length(fast) == 1 and h.length(3 + Song.DOUBLE_TIME) == 2 and not h.length(1 + Song.DOUBLE_TIME) and not h.length(slow + Song.DOUBLE_TIME) and not h.length(Song.DOUBLE_TIME), "in double time a riff lasts half as long")
+	h.place(0, 7, fast)
+	h.place(0, 10, 3 + Song.DOUBLE_TIME)
+	check(h.block_at(0, 7) == Vector3i(0, 7, fast) and h.block_at(0, 6) == Song.NONE and h.block_at(0, 11) == Vector3i(0, 10, 3 + Song.DOUBLE_TIME), "and can start on every line that it belongs on")
+
 	# Lead-ins go before the first time a riff appears on a track, and nowhere else.
 	h.clear()
 	for b: Vector3i in [Vector3i(1, 8, 3), Vector3i(1, 4, 3), Vector3i(1, 2, 2), Vector3i(1, 12, slow), Vector3i(2, 0, 3), Vector3i(2, 8, 3), Vector3i(3, 4, 3)]:
@@ -85,7 +91,7 @@ func _initialize() -> void:
 			0: s.erase_at(rng.randi_range(0, Song.TRACKS - 1), rng.randi_range(0, 40))
 			1: s.undo()
 			2: s.redo()
-			_: s.place(rng.randi_range(0, Song.TRACKS - 1), rng.randi_range(0, 40), [1, 2, 3, slow][rng.randi_range(0, 3)])
+			_: s.place(rng.randi_range(0, Song.TRACKS - 1), rng.randi_range(0, 40), [1, 2, 3, slow, fast, 3 + Song.DOUBLE_TIME][rng.randi_range(0, 5)])
 		sound = sound and agrees(s)
 		var used := {}
 		for b in s.blocks:
@@ -96,6 +102,33 @@ func _initialize() -> void:
 	check(sound, "3000 random edits never overlap, overhang or land off their lines")
 	print("\n%s" % ("FAILED: %d" % _failed if _failed else "all passed"))
 	quit(1 if _failed else 0)
+
+
+## Whatever is swapped for whatever, blocks never overlap, also in old songs where they are not on their lines.
+func _random_swaps() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var sound := true
+	for round in 400:
+		var s := _sorted_song()
+		var start: Array[Vector3i] = []
+		var bar := 0
+		while bar < 30:
+			var riff: int = [3, 4, 5][rng.randi_range(0, 2)] + Song.SPEEDS[rng.randi_range(0, 2)]
+			if s.length(riff):
+				start.append(Vector3i(0, bar, riff))
+				bar += s.length(riff)
+			bar += maxi(0, rng.randi_range(-3, 2))
+		s.start_from(start)
+		for i in 4:
+			s.swap(0, rng.randi_range(3, 5), rng.randi_range(3, 5))
+			var used := {}
+			for b in s.blocks:
+				for at in range(b.y, b.y + s.length(b.z)):
+					sound = sound and not used.has(at)
+					used[at] = true
+			sound = sound and agrees(s)
+	check(sound, "1600 random swaps never make blocks overlap")
 
 
 ## What is kept about the song is what its blocks say.
@@ -159,6 +192,10 @@ func _swapping() -> void:
 	check(s.swap(0, 5, 3) == 4 and s.blocks.size() == 3 and s.block_at(0, 3) == Vector3i(0, 0, 3), "and two of them become one again")
 	s.start_from([Vector3i(0, 2, 5), Vector3i(0, 4, 5), Vector3i(0, 8, 5), Vector3i(0, 10, Sounds.FIRST)] as Array[Vector3i])
 	check(s.swap(0, 5, 3) == 2 and s.block_at(0, 0) == Vector3i(0, 0, 3) and s.block_at(0, 4) == Vector3i(0, 4, 3) and s.block_at(0, 8) == Vector3i(0, 8, 5), "a four-bar riff needs its phrase to itself; otherwise the old one stays")
+	s.start_from([Vector3i(0, 1, 5 + Song.DOUBLE_TIME), Vector3i(0, 2, 5 + Song.DOUBLE_TIME), Vector3i(0, 4, 5)] as Array[Vector3i])
+	check(s.swap(0, 5, 3) == 3 and s.blocks.size() == 3 and s.block_at(0, 0) == Vector3i(0, 0, 3 + Song.DOUBLE_TIME) and s.block_at(0, 3) == Vector3i(0, 2, 3 + Song.DOUBLE_TIME) and s.block_at(0, 7) == Vector3i(0, 4, 3), "double time stays double time")
+	check(s.swap(0, 3, 5) == 3 and s.blocks.size() == 6 and s.block_at(0, 3) == Vector3i(0, 3, 5 + Song.DOUBLE_TIME), "both ways")
+	_random_swaps()
 	s.start_from([Vector3i(0, 0, 1)] as Array[Vector3i])
 	check(s.swap(0, 1, 3) == 1 and s.sort_on(0) == 1, "a track with one riff can become another sort of track")
 	s.start_from([Vector3i(0, 0, 1), Vector3i(1, 0, 3), Vector3i(2, 4, 4), Vector3i(3, 0, 2)] as Array[Vector3i])

@@ -22,10 +22,15 @@ static inline uint32_t rg_bars_at_speed(uint32_t bars, int32_t riff) {
     }
 }
 
+// What the audio thread may still be using, once something else has taken its place: when it may be freed.
+typedef struct retiree {
+    struct retiree *next;
+    void (*free)(struct retiree *);
+    int32_t begun, done, unseen;
+} retiree;
+
 struct rg_sound {
+    retiree gone; // first
     int32_t bars, beats;
     riff_data at[3]; // at its own speed; in half time, if it has two bars; in double time
-    // For the engine, once it has been replaced: when it may be freed.
-    struct rg_sound *next;
-    int32_t begun, done, unseen;
 };

@@ -1,8 +1,8 @@
 // Riff Graph sound engine: public C17 interface.
 //
 // Threading: rg_render() belongs to one audio thread. Every other function may
-// be called from one control (UI) thread at the same time. Nothing locks or
-// allocates after rg_create().
+// be called from one control (UI) thread at the same time; some say that they may
+// be called from others too. rg_render() neither locks nor allocates.
 #pragma once
 
 #include <stddef.h>
@@ -42,10 +42,9 @@ typedef struct rg_state {
 
 typedef struct rg_engine rg_engine;
 
-// Builds the engine for songs with `beats` (3 or 4) in a bar, and renders all riffs that have as many; for
-// this engine there are no others. `kit` is the contents of riff_kit.bin,
-// needed only during this call. Returns NULL if out of memory or the kit is damaged.
-// A rate outside 8000..384000 is taken as 48000.
+// An engine for songs with `beats` (3 or 4) in a bar. It has all riffs that have as many; for this engine there are no
+// others. `kit` is the contents of riff_kit.bin, and has to stay where it is as long as the engine does. Returns NULL
+// if out of memory or the kit is damaged. A rate outside 8000..384000 is taken as 48000.
 rg_engine *rg_create(double sample_rate, uint32_t beats, const void *kit, size_t kit_bytes);
 void rg_destroy(rg_engine *e);
 
@@ -56,8 +55,22 @@ uint32_t rg_riff_bars(int32_t riff); // 0 if there is no such riff
 
 // A riff is `body` frames that loop, then a ring-out. Gives the length of both together; 0 if there is no such riff.
 uint32_t rg_riff_frames(const rg_engine *e, int32_t riff, uint32_t *body);
-// Copies `frames` of interleaved stereo, as the riff is mixed at full volume. The range must lie inside the riff.
-void rg_riff_read(const rg_engine *e, int32_t riff, uint32_t from, uint32_t frames, float *lr);
+// Control thread: copies `frames` of interleaved stereo, as the riff is mixed at full volume; loads it if need be. The
+// range must lie inside the riff.
+void rg_riff_read(rg_engine *e, int32_t riff, uint32_t from, uint32_t frames, float *lr);
+// The body of a riff, likewise, without loading it: it is rendered and forgotten. Any thread, but for the user's sounds
+// only the control thread. 0 if there is no such riff, or no memory.
+int rg_look_at(const rg_engine *e, int32_t riff, float *lr);
+
+// A riff is rendered when it is needed, which takes some hundredths of a second. Until then it is silent, or what it
+// takes over from goes on.
+int rg_load(rg_engine *e, const int32_t *riffs, int count); // any thread but the audio thread; NULL: all. 0 if memory ran out
+int rg_loaded(const rg_engine *e, int32_t riff);
+size_t rg_loaded_bytes(const rg_engine *e);
+// Control thread: forgets riffs until those that are left take no more than this, first the ones that were not used for
+// the longest time. None that is in the arrangement.
+void rg_keep(rg_engine *e, size_t bytes);
+
 uint32_t rg_beats(const rg_engine *e);
 uint32_t rg_frames_per_bar(const rg_engine *e);
 double rg_seconds_per_bar(const rg_engine *e);
@@ -131,7 +144,8 @@ uint32_t rg_bars_of(const rg_engine *e, int32_t riff); // like rg_riff_bars(), a
 // other. Says nothing about taste.
 typedef enum rg_match { RG_CLASH = 0, RG_ALLOWABLE, RG_WORKABLE, RG_GOOD } rg_match;
 typedef struct rg_profile rg_profile; // all that has to be known of a riff for this
-rg_profile *rg_profile_of(const rg_engine *e, int32_t riff); // control thread. NULL if there is no such riff, or no memory
+rg_profile *rg_profile_of(const rg_engine *e, int32_t riff); // threads as in rg_look_at(). NULL if there is no such riff, or no memory
+rg_profile *rg_profile_from(const rg_engine *e, int32_t riff, const float *lr); // the same from what rg_look_at() gave; any thread
 void rg_profiles_of(const rg_engine *e, const int32_t *riffs, int count, rg_profile **out); // the same for many, on several threads
 void rg_profile_free(rg_profile *p);
 // Both from engines with the same beats. `why` (2 values, or NULL): clashing and crowding, 0 to about 1.

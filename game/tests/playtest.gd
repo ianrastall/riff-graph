@@ -478,6 +478,8 @@ func _swaps_and_matches(cell: Callable, tile: Callable) -> void:
 	# How well things go together.
 	await tile.call(6)
 	check(tray.matches[6].y == 1 or tray.matches[6].y == 2, "riffs are measured against the rest of the song")
+	main.engine.get_match(6, PackedInt32Array())
+	await seconds(0.5)
 	check(Vector3i(3, 0, 0) != main.engine.get_match(6, PackedInt32Array([6])) and main.engine.get_match(6, PackedInt32Array([6])).x == 0, "two of the same bass line do not go together")
 	check(main.engine.get_match(6, PackedInt32Array()) == Vector3i(3, 0, 0), "and alone everything does")
 	main.set_brush(6)
@@ -591,10 +593,50 @@ func _run() -> void:
 	if part in ["", "long"]:
 		song.start_from(blocks.duplicate())
 		await _long_songs(cell, tile)
+		await _on_demand(tile)
 	main.queue_free()
 	await frames(4)
 	print("FAILED: %d" % _failed if _failed else "all passed")
 	quit(_failed)
+
+
+## Riffs are made when they are wanted, and forgotten when there are too many.
+func _on_demand(tile: Callable) -> void:
+	var song: Song = main.song
+	var tray: Tray = main.tray
+	var none: Array[Vector3i] = []
+	main._start("", none, Song.all_off(), Song.full_volumes(), Song.all_off(), {})
+	if main.playing:
+		main.toggle_play()
+	await seconds(0.3)
+	var most := 0
+	var slowest := 0
+	var missing := 0
+	for id in range(1, main._known.size() + 1):
+		if not song.length(id):
+			continue
+		await move(await tile.call(id))
+		var t0 := Time.get_ticks_msec()
+		while main.engine.get_loaded_bytes() == 0 or main._shapes[id].is_empty():
+			await process_frame
+			if Time.get_ticks_msec() - t0 > 2000:
+				missing += 1
+				break
+		slowest = maxi(slowest, Time.get_ticks_msec() - t0)
+		main.engine.finish_loading()
+		await frames(1)
+		most = maxi(most, main.engine.get_loaded_bytes())
+	check(missing == 0, "every riff shows its shape, at most %d ms after its tab is opened" % slowest)
+	check(most > 64 << 20 and most < 134 << 20, "however many are listened to, no more than 128 MB of them are kept (%d MB)" % (most >> 20))
+	await move(await tile.call(1))
+	await seconds(0.5)
+	await move(Vector2(4.0, 4.0))
+	await seconds(0.5)
+	check(await loudest(0.3) < -60.0, "no riff under the mouse, no sound")
+	_at = await tile.call(2)
+	await move(_at)
+	check(await loudest(0.4) > -30.0, "and one that was forgotten is heard again")
+	print("static memory %d MB" % (OS.get_static_memory_usage() >> 20))
 
 
 ## More than sixteen bars: getting there, painting there, and hearing it.

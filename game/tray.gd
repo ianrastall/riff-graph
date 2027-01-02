@@ -7,7 +7,7 @@ signal picked(riff: int)
 signal speed_pressed(riff: int, speed: int) ## the riff as it is now, and the button: Song.HALF_TIME or DOUBLE_TIME
 signal pointed(what: String) ## "half", "double", "adjust", "add", "family", "tray" or ""
 signal add_pressed
-signal family_shown
+signal shown_anew ## another family, or a riff at another speed
 signal adjust_pressed(riff: int)
 signal dragged(at: Vector2) ## global position, while carrying a riff off the shelf
 signal dropped(at: Vector2)
@@ -80,6 +80,8 @@ func at_speed(id: int) -> int:
 
 func set_speed(riff: int) -> void:
 	var id := Song.plain(riff)
+	if at_speed(id) == riff:
+		return
 	if riff == id:
 		_speed.erase(id)
 	else:
@@ -87,13 +89,14 @@ func set_speed(riff: int) -> void:
 	if _hover and Song.plain(_hover) == id:
 		_set_hover(riff)
 	queue_redraw()
+	shown_anew.emit()
 
 
 func show_family(which: int) -> void:
 	if which != family:
 		family = which
 		_scroll_to(0.0, true)
-		family_shown.emit()
+		shown_anew.emit()
 		if not _carrying:
 			_set_hover(riff_at(_mouse))
 

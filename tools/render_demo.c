@@ -30,8 +30,7 @@ int main(int argc, char **argv) {
     size_t kit_bytes;
     void *kit = load_kit(&kit_bytes);
     rg_engine *e = rg_create(rate, 4, kit, kit_bytes);
-    free(kit);
-    if (!e) return 1;
+    if (!e || !rg_load(e, NULL, 0)) return 1;
     const uint32_t bar = rg_frames_per_bar(e);
     float *x = malloc((size_t)bar * 17u * 8u);
     if (!x) return 1;
@@ -61,5 +60,6 @@ int main(int argc, char **argv) {
     write_wav(argv[1], "demo song", x, bar * 17u, rate);
     free(x);
     rg_destroy(e);
+    free(kit);
     return 0;
 }

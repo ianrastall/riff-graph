@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 
 #include <godot_cpp/core/class_db.hpp>
@@ -22,10 +23,18 @@ int32_t RiffPlayback::_mix(AudioFrame *buffer, float, int32_t frames) {
     return frames;
 }
 
+// Riffs that nobody plays are forgotten when all together take more than this.
+static constexpr size_t MOST_LOADED = size_t(128) << 20;
+
 bool RiffEngine::setup(double mix_rate, const PackedByteArray &kit, int32_t beats) {
-    profiles_.clear();
+    loader_.reset();
     take_.reset();
-    engine_ = EnginePtr(rg_create(mix_rate, static_cast<uint32_t>(beats), kit.ptr(), static_cast<size_t>(kit.size())), rg_destroy);
+    known_.clear();
+    matches_.clear();
+    // The kit has to last as long as the engine: whoever lets go of the engine last lets go of the kit too.
+    rg_engine *made = rg_create(mix_rate, static_cast<uint32_t>(beats), kit.ptr(), static_cast<size_t>(kit.size()));
+    engine_ = made ? EnginePtr(made, [kit](rg_engine *e) { rg_destroy(e); }) : nullptr;
+    if (engine_) loader_ = std::make_unique<RiffLoader>(made);
     return engine_ != nullptr;
 }
 
@@ -43,65 +52,80 @@ Array RiffEngine::get_riffs() const {
     return out;
 }
 
-PackedFloat32Array RiffEngine::get_riff_shape(int32_t riff, int32_t count) const {
-    PackedFloat32Array out;
-    ERR_FAIL_COND_V(!engine_ || count <= 0, out);
-    uint32_t body = 0;
-    ERR_FAIL_COND_V(!rg_riff_frames(engine_.get(), riff, &body), out);
-    std::vector<float> s(size_t(body) * 2);
-    rg_riff_read(engine_.get(), riff, 0, body, s.data());
-    out.resize(count);
-    float top = 1e-6f;
-    for (int32_t i = 0; i < count; ++i) {
-        const uint64_t from = uint64_t(body) * i / count, to = uint64_t(body) * (i + 1) / count;
-        float peak = 0.0f;
-        for (uint64_t f = from * 2; f < to * 2; ++f) peak = std::max(peak, std::fabs(s[f]));
-        out[i] = peak;
-        top = std::max(top, peak);
-    }
-    for (int32_t i = 0; i < count; ++i) out[i] /= top;
-    return out;
-}
-
 // A call before setup() is a script mistake, not a crash.
 #define NEED_ENGINE(...) ERR_FAIL_COND_V_MSG(!engine_, __VA_ARGS__, "Call RiffEngine.setup() first.")
 #define NEED_ENGINE_VOID() ERR_FAIL_COND_MSG(!engine_, "Call RiffEngine.setup() first.")
 
 void RiffEngine::set_cell(int32_t track, int32_t bar, int32_t riff, int32_t bar_in_riff) {
     NEED_ENGINE_VOID();
+    want(riff);
     rg_set_cell(engine_.get(), track, bar, riff, bar_in_riff);
 }
-const rg_profile *RiffEngine::profile(int32_t riff) {
-    if (profiles_.empty()) { // all that are built in, the first time one is wanted
-        std::vector<int32_t> riffs;
-        for (int32_t r = 1; r <= RG_RIFFS; ++r)
-            for (int32_t id : {r, r | RG_HALF_TIME, r | RG_DOUBLE_TIME})
-                if (rg_bars_of(engine_.get(), id)) riffs.push_back(id);
-        std::vector<rg_profile *> made(riffs.size());
-        rg_profiles_of(engine_.get(), riffs.data(), static_cast<int>(riffs.size()), made.data());
-        for (size_t i = 0; i < riffs.size(); ++i) profiles_[riffs[i]].reset(made[i]);
-    }
-    const auto found = profiles_.find(riff);
-    if (found != profiles_.end()) return found->second.get();
+
+static bool is_own(int32_t riff) { return (riff & ~RG_SPEEDS) >= RG_FIRST_SOUND; }
+
+void RiffEngine::want(int32_t riff) {
+    if (riff && !is_own(riff) && rg_bars_of(engine_.get(), riff)) loader_->load(riff);
+}
+
+const Studied *RiffEngine::known(int32_t riff) {
+    const auto found = known_.find(riff);
+    if (found != known_.end()) return &found->second;
     if (!rg_bars_of(engine_.get(), riff)) return nullptr;
-    return (profiles_[riff] = std::unique_ptr<rg_profile, FreeProfile>(rg_profile_of(engine_.get(), riff))).get();
+    if (!is_own(riff)) {
+        loader_->study(riff);
+        return nullptr;
+    }
+    return &(known_[riff] = study(engine_.get(), riff));
+}
+
+PackedInt32Array RiffEngine::take_news() {
+    PackedInt32Array out;
+    NEED_ENGINE(out);
+    for (Studied &s : loader_->take()) {
+        out.push_back(s.riff);
+        known_[s.riff] = std::move(s);
+    }
+    const size_t bytes = rg_loaded_bytes(engine_.get());
+    const bool much = bytes > MOST_LOADED && bytes != left_; // left_: the song itself needs more
+    rg_keep(engine_.get(), much ? MOST_LOADED : SIZE_MAX);
+    if (much) left_ = rg_loaded_bytes(engine_.get());
+    return out;
+}
+
+void RiffEngine::finish_loading() { NEED_ENGINE_VOID(); loader_->wait(); }
+
+int64_t RiffEngine::get_loaded_bytes() const { return engine_ ? int64_t(rg_loaded_bytes(engine_.get())) : 0; }
+
+PackedFloat32Array RiffEngine::get_riff_shape(int32_t riff) {
+    PackedFloat32Array out;
+    NEED_ENGINE(out);
+    if (const Studied *s = known(riff)) {
+        out.resize(int64_t(s->shape.size()));
+        std::copy(s->shape.begin(), s->shape.end(), out.ptrw());
+    }
+    return out;
 }
 
 Vector3i RiffEngine::get_match(int32_t riff, const PackedInt32Array &others) {
     Vector3i worst(RG_GOOD, 0, 0);
     NEED_ENGINE(worst);
-    const rg_profile *mine = profile(riff);
+    const Studied *mine = known(riff);
     float most = -1.0f;
     for (int32_t other : others) {
-        const rg_profile *theirs = mine ? profile(other) : nullptr;
-        if (!theirs) continue;
-        float why[2];
-        const int32_t match = rg_match_of(mine, theirs, why);
-        const bool notes = why[0] * 1.8f > why[1]; // where the limits of both are alike
-        const float much = std::max(why[0] * 1.8f, why[1]);
-        if (match < worst.x || (match == worst.x && much > most)) {
-            worst = Vector3i(match, other, notes ? 0 : 1);
-            most = much;
+        const Studied *theirs = known(other);
+        if (!mine || !theirs || !mine->profile || !theirs->profile) continue;
+        const auto [place, unknown] = matches_.try_emplace(uint64_t(uint32_t(riff)) << 32 | uint32_t(other));
+        Match &m = place->second;
+        if (unknown) {
+            float why[2];
+            m.match = rg_match_of(mine->profile.get(), theirs->profile.get(), why);
+            m.notes = why[0] * 1.8f > why[1]; // where the limits of both are alike
+            m.much = std::max(why[0] * 1.8f, why[1]);
+        }
+        if (m.match < worst.x || (m.match == worst.x && m.much > most)) {
+            worst = Vector3i(m.match, other, m.notes ? 0 : 1);
+            most = m.much;
         }
     }
     return worst;
@@ -109,23 +133,23 @@ Vector3i RiffEngine::get_match(int32_t riff, const PackedInt32Array &others) {
 
 void RiffEngine::set_sound(int32_t id, const Ref<RiffSound> &sound) {
     NEED_ENGINE_VOID();
-    profiles_.erase(id);
-    profiles_.erase(id | RG_HALF_TIME);
-    profiles_.erase(id | RG_DOUBLE_TIME);
+    for (int32_t speed : {0, RG_HALF_TIME, RG_DOUBLE_TIME}) known_.erase(id | speed);
+    matches_.clear();
     rg_set_sound(engine_.get(), id, sound.is_valid() ? sound->take() : nullptr);
 }
-void RiffEngine::set_lead(int32_t track, int32_t bar, int32_t riff) { NEED_ENGINE_VOID(); rg_set_lead(engine_.get(), track, bar, riff); }
+void RiffEngine::set_lead(int32_t track, int32_t bar, int32_t riff) { NEED_ENGINE_VOID(); want(riff); rg_set_lead(engine_.get(), track, bar, riff); }
 void RiffEngine::set_loop_bars(int32_t bars) { NEED_ENGINE_VOID(); rg_set_loop_bars(engine_.get(), bars); }
 void RiffEngine::set_muted(int32_t track, bool muted) { NEED_ENGINE_VOID(); rg_set_muted(engine_.get(), track, muted); }
 void RiffEngine::set_volume(int32_t track, double gain) { NEED_ENGINE_VOID(); rg_set_volume(engine_.get(), track, static_cast<float>(gain)); }
 void RiffEngine::set_room(double amount) { NEED_ENGINE_VOID(); rg_set_room(engine_.get(), static_cast<float>(amount)); }
 void RiffEngine::set_playing(bool playing) { NEED_ENGINE_VOID(); rg_set_playing(engine_.get(), playing); }
 void RiffEngine::seek_bar(int32_t bar) { NEED_ENGINE_VOID(); rg_seek(engine_.get(), bar); }
-void RiffEngine::audition(int32_t riff) { NEED_ENGINE_VOID(); rg_audition(engine_.get(), riff); }
+void RiffEngine::audition(int32_t riff) { NEED_ENGINE_VOID(); want(riff); rg_audition(engine_.get(), riff); }
 
 bool RiffEngine::record() {
     NEED_ENGINE(false);
     take_.reset();
+    loader_->wait();
     take_.reset(rg_record(engine_.get()));
     return take_ != nullptr;
 }
@@ -173,6 +197,12 @@ void RiffEngine::set_song(const PackedInt32Array &cells, const PackedInt32Array 
     NEED_ENGINE_VOID();
     ERR_FAIL_COND(cells.size() != RG_TRACKS * RG_BARS || leads.size() != cells.size());
     const int32_t *cell = cells.ptr(), *lead = leads.ptr();
+    std::unordered_set<int32_t> riffs;
+    for (int64_t i = 0; i < cells.size(); ++i) {
+        riffs.insert(cell[i] & 0xffff);
+        riffs.insert(lead[i]);
+    }
+    for (int32_t riff : riffs) want(riff);
     for (int32_t t = 0; t < RG_TRACKS; ++t)
         for (int32_t b = 0; b < RG_BARS; ++b, ++cell, ++lead) {
             rg_set_cell(engine_.get(), t, b, *cell & 0xffff, *cell >> 16);
@@ -215,7 +245,10 @@ Ref<AudioStreamPlayback> RiffEngine::_instantiate_playback() const {
 void RiffEngine::_bind_methods() {
     ClassDB::bind_method(D_METHOD("setup", "mix_rate", "kit", "beats"), &RiffEngine::setup);
     ClassDB::bind_method(D_METHOD("get_riffs"), &RiffEngine::get_riffs);
-    ClassDB::bind_method(D_METHOD("get_riff_shape", "riff", "count"), &RiffEngine::get_riff_shape);
+    ClassDB::bind_method(D_METHOD("get_riff_shape", "riff"), &RiffEngine::get_riff_shape);
+    ClassDB::bind_method(D_METHOD("take_news"), &RiffEngine::take_news);
+    ClassDB::bind_method(D_METHOD("finish_loading"), &RiffEngine::finish_loading);
+    ClassDB::bind_method(D_METHOD("get_loaded_bytes"), &RiffEngine::get_loaded_bytes);
     ClassDB::bind_method(D_METHOD("set_cell", "track", "bar", "riff", "bar_in_riff"), &RiffEngine::set_cell);
     BIND_CONSTANT(HALF_TIME);
     ClassDB::bind_method(D_METHOD("set_room", "amount"), &RiffEngine::set_room);

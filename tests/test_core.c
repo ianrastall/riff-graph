@@ -39,6 +39,15 @@ static rg_engine *new_engine(void) {
     return e;
 }
 
+// A riff that is used here has to be there at once.
+static int32_t ready(rg_engine *e, int32_t riff) {
+    if (!rg_load(e, &riff, 1)) { fprintf(stderr, "riff %d did not load\n", riff); exit(2); }
+    return riff;
+}
+#define rg_set_cell(e, track, bar, riff, bar_in_riff) rg_set_cell(e, track, bar, ready(e, riff), bar_in_riff)
+#define rg_set_lead(e, track, bar, riff) rg_set_lead(e, track, bar, ready(e, riff))
+#define rg_audition(e, riff) rg_audition(e, ready(e, riff))
+
 static void place(rg_engine *e, int track, int bar, int riff) {
     for (int b = 0; b < (int)rg_riff_bars(riff); ++b) rg_set_cell(e, track, bar + b, riff, b);
 }
@@ -49,7 +58,7 @@ static float *frames_alloc(size_t n) {
     return p;
 }
 
-static float *samples_of(const rg_engine *e, int riff, uint32_t *body, uint32_t *total) {
+static float *samples_of(rg_engine *e, int riff, uint32_t *body, uint32_t *total) {
     *total = rg_riff_frames(e, riff, body);
     float *lr = frames_alloc(*total);
     rg_riff_read(e, riff, 0, *total, lr);
@@ -189,10 +198,9 @@ static uint8_t *humming_kit(void) {
 static void test_edits_do_not_click(void) {
     // Real recordings have sharp attacks that would hide a click, so swap every
     // recording for a smooth low hum: then the only possible jumps are ours.
-    uint8_t *real = g_kit;
-    g_kit = humming_kit();
+    uint8_t *real = g_kit, *hum = humming_kit();
+    g_kit = hum;
     rg_engine *a = new_engine(), *b = new_engine();
-    free(g_kit);
     g_kit = real;
     const uint32_t bar = rg_frames_per_bar(a), n = bar * 4u, k = 331u;
     rg_engine *both[2] = {a, b};
@@ -227,6 +235,7 @@ static void test_edits_do_not_click(void) {
     CHECK(max_diff(x, y, (size_t)n * 2u) > 0.05f && edited < calm * 2.0f, "constant edits, mutes, volume changes, previews, lead-ins and jumps do not click (steepest %.4f vs %.4f untouched)", edited, calm);
     free(x); free(y);
     rg_destroy(a); rg_destroy(b);
+    free(hum);
 }
 
 static float clipped(float v) { return v * (27.0f + v * v) / (27.0f + 9.0f * v * v); } // as the engine does
@@ -475,7 +484,9 @@ static double worked(void) {
 static void test_speed(void) {
     clock_t t0 = clock();
     rg_engine *e = new_engine();
-    const double build = (double)(clock() - t0) / CLOCKS_PER_SEC;
+    const double start = (double)(clock() - t0) / CLOCKS_PER_SEC, before_one = worked();
+    (void)ready(e, 6);
+    const double one = worked() - before_one;
     busy_song(e);
     rg_audition(e, 9);
     const uint32_t n = (uint32_t)g_rate * 60u;
@@ -483,7 +494,7 @@ static void test_speed(void) {
     const double before = worked();
     for (uint32_t i = 0; i < n; i += 512u) rg_render(e, x, 512u);
     const double cpu = (worked() - before) / 60.0;
-    CHECK(cpu < 0.05, "mixing uses %.2f%% of one core; riffs take %.2f s to build", cpu * 100.0, build);
+    CHECK(cpu < 0.05, "mixing uses %.2f%% of one core; the engine starts in %.2f s, and a riff loads in %.0f ms", cpu * 100.0, start, one * 1000.0);
     free(x);
     rg_destroy(e);
 }
@@ -602,6 +613,7 @@ static void test_riffs_either_way(void) {
         rg_dsp_portable(i);
         const clock_t t0 = clock();
         e[i] = new_engine();
+        rg_load(e[i], NULL, 0);
         build[i] = (double)(clock() - t0) / CLOCKS_PER_SEC;
     }
     int same = 1;
@@ -880,6 +892,63 @@ static void test_export(void) {
     CHECK(peak_of(x, 8192) > 0.01f, "and the engine can still be played afterwards");
     free(x);
     rg_destroy(e); rg_destroy(live);
+}
+
+static void test_loading(void) {
+    rg_engine *e = new_engine(), *all = new_engine();
+    const uint32_t bar = rg_frames_per_bar(e);
+    CHECK(rg_loaded_bytes(e) == 0 && rg_load(all, NULL, 0) && rg_loaded(all, 6 | RG_DOUBLE_TIME) && !rg_loaded(e, 6), "an engine starts with no riff loaded, and can load them all (%.0f MB)", rg_loaded_bytes(all) / 1e6);
+    rg_engine *two[2] = {e, all};
+    for (int i = 0; i < 2; ++i) {
+        for (int b = 0; b < 8; ++b) (rg_set_cell)(two[i], 0, b, b < 4 ? 6 : 7, b % 4); // as the game does
+        rg_set_loop_bars(two[i], 8);
+        rg_set_playing(two[i], 1);
+    }
+    float *x = frames_alloc(bar), *y = frames_alloc(bar);
+    for (uint32_t n = bar / 8u, i = 0; i < 8u; ++i) { rg_render(e, x + (size_t)i * n * 2u, n); rg_render(all, y + (size_t)i * n * 2u, n); }
+    CHECK(peak_of(x, bar * 2u) == 0.0f && peak_of(y, bar * 2u) > 0.05f, "a riff that is not loaded is silent");
+    (void)ready(e, 6);
+    rg_render(e, x, bar); rg_render(all, y, bar);
+    CHECK(max_diff(x + bar, y + bar, bar) < 2e-3f && peak_of(x + bar, bar) > 0.05f, "once it is, it joins in where it would be");
+
+    // Another riff in its place, not loaded yet.
+    (rg_set_cell)(e, 0, 2, 11, 2);
+    rg_render(e, x, bar / 2u); rg_render(all, y, bar / 2u);
+    CHECK(max_diff(x, y, bar) < 2e-3f, "until the next one is loaded, the last one goes on");
+    (void)ready(e, 11);
+    (rg_set_cell)(all, 0, 2, 11, 2);
+    rg_render(e, x, bar / 2u); rg_render(all, y, bar / 2u);
+    CHECK(max_diff(x, y, bar) < 2e-3f, "and then gives way to it");
+
+    // Forgetting. What is in the song stays, whatever the limit.
+    for (int i = 1; i < 40; ++i) (void)ready(e, i);
+    (void)ready(e, 7);
+    const size_t before = rg_loaded_bytes(e);
+    (rg_audition)(e, 9);
+    (rg_audition)(e, 0);
+    rg_keep(e, before - 1u);
+    CHECK(rg_loaded_bytes(e) < before && rg_loaded(e, 9) && rg_loaded(e, 6) && !rg_loaded(e, 1), "over the limit, what was not used for the longest time goes first");
+    rg_keep(e, 0);
+    int kept = 0;
+    for (int i = 1; i <= RG_RIFFS; ++i) kept += rg_loaded(e, i);
+    CHECK(kept == 3 && rg_loaded(e, 6) && rg_loaded(e, 7) && rg_loaded(e, 11), "but never what is in the song");
+    for (int i = 0; i < 6; ++i) { rg_render(e, x, bar); rg_render(all, y, bar); rg_keep(e, 0); }
+    CHECK(max_diff(x, y, bar * 2u) < 2e-3f && peak_of(x, bar * 2u) > 0.05f, "which plays on as if nothing had happened");
+
+    // Everything at once: playing, loading on other threads and forgetting.
+    int fine = 1;
+    for (int round = 0; round < 60; ++round) {
+        const int32_t some[4] = {1 + round * 2, 2 + round * 2, (3 + round) | RG_DOUBLE_TIME, 6};
+        rg_load(e, some, 4);
+        (rg_audition)(e, some[round % 3]);
+        rg_render(e, x, 480);
+        rg_keep(e, 3000000);
+        rg_render(e, x, 480);
+        fine &= peak_of(x, 960) < 1.0f;
+    }
+    CHECK(fine && rg_loaded_bytes(e) < 12000000, "loading and forgetting while it plays");
+    free(x); free(y);
+    rg_destroy(e); rg_destroy(all);
 }
 
 static void test_long_song(void) {
@@ -1289,7 +1358,7 @@ int main(int argc, char **argv) {
     if (!group || group == 4) test_odd_sample_rates();
     if (!group || group == 5) test_edits_do_not_click();
     if (!group || group == 6) test_preview_is_in_time();
-    if (!group || group == 7) { test_mute_and_bad_input(); test_volume(); test_long_song(); }
+    if (!group || group == 7) { test_mute_and_bad_input(); test_volume(); test_long_song(); test_loading(); }
     if (!group || group == 8) { test_damaged_kit(); test_randomly_damaged_kits(0); }
     for (int q = 1; q < 8; ++q) // 20,000 in all
         if (!group || group == (q < 4 ? 11 : 16) + q) test_randomly_damaged_kits((uint32_t)q);

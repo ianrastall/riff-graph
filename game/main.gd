@@ -79,7 +79,7 @@ var _kept := [] ## what _work() was when last kept safe
 
 
 func _ready() -> void:
-	if not engine.setup(AudioServer.get_mix_rate(), FileAccess.get_file_as_bytes("res://riff_kit.bin"), 4):
+	if not engine.setup(AudioServer.get_mix_rate(), SongExport.kit(), 4):
 		OS.alert("The sound engine could not start: its sounds are missing or damaged.", "Riff Graph")
 		get_tree().quit(1)
 		return
@@ -142,7 +142,7 @@ func _ready() -> void:
 		else:
 			_listen_to(riff)
 		_hint("tray" if riff else ""))
-	tray.family_shown.connect(_show_matches)
+	tray.shown_anew.connect(_show_matches)
 	tray.add_pressed.connect(add_sound)
 	tray.adjust_pressed.connect(adjust_sound)
 	sounds.fitted.connect(_on_sound_fitted)
@@ -205,6 +205,7 @@ func _ready() -> void:
 	add_child(_player)
 	_player.play()
 	_latency = AudioServer.get_output_latency()
+	engine.finish_loading() # to begin with the first hit
 	toggle_play()
 	var wanted := song_from(OS.get_cmdline_user_args())
 	var lost := recovery.start(_all_bars)
@@ -241,6 +242,9 @@ func _process(_delta: float) -> void:
 		view.playing = playing
 	if Time.get_ticks_msec() >= _notice_until:
 		hint.text = "Exporting... %d%%" % int(_export_work.progress * 100.0) if _exporting >= 0 else _hint_words()
+	var news := engine.take_news()
+	if not news.is_empty():
+		_learn(news)
 	grid.seconds_per_bar = engine.get_seconds_per_bar()
 	grid.keep_up()
 	stage.first = grid.first
@@ -476,6 +480,7 @@ func _start(path: String, blocks: Array[Vector3i], muted: Array[bool], volumes: 
 	_list_sounds()
 	grid.leads.assign(leads)
 	song.start_from(blocks)
+	engine.finish_loading()
 	engine.seek_bar(0)
 	grid.first = 0
 	set_room(its_room)
@@ -573,7 +578,7 @@ func _set_beats(beats: int) -> void:
 		return
 	set_brush(0)
 	_player.stop()
-	engine.setup(AudioServer.get_mix_rate(), FileAccess.get_file_as_bytes("res://riff_kit.bin"), beats)
+	engine.setup(AudioServer.get_mix_rate(), SongExport.kit(), beats)
 	song.beats = beats
 	sounds.beats = beats
 	_load_riffs()
@@ -597,10 +602,17 @@ func _load_riffs() -> void:
 		song.families.append(_known[id - 1].family)
 		if bars[id]:
 			_riffs[id - 1] = _known[id - 1]
-			_shapes[id] = engine.get_riff_shape(id, bars[id] * 5 * song.beats)
 	if tray.riffs:
 		tray.arrange()
 		_show_matches()
+
+
+## More is known about these riffs now: their shapes, and how they go with others.
+func _learn(news: PackedInt32Array) -> void:
+	for riff in news:
+		if Song.plain(riff) == riff or _shapes[Song.plain(riff)].is_empty():
+			_shapes[Song.plain(riff)] = engine.get_riff_shape(riff)
+	_show_matches()
 
 
 # --- What goes with what -----------------------------------------------------
@@ -609,8 +621,8 @@ func _show_matches() -> void:
 	tray.matches.clear()
 	for id in range(1, _riffs.size() + 1):
 		if _riffs[id - 1].family == tray.family:
-			for speed: int in Song.SPEEDS:
-				tray.matches[id + speed] = engine.get_match(id + speed, _heard_with(id))
+			var riff := tray.at_speed(id)
+			tray.matches[riff] = engine.get_match(riff, _heard_with(riff))
 	tray.queue_redraw()
 
 
@@ -884,6 +896,10 @@ func _go_back(step: Callable) -> void:
 
 func _on_song_changed() -> void:
 	SongExport.tell(engine, song, grid.leads)
+	for track in Song.TRACKS:
+		for riff in song.riffs_on(track): # only asks for what is missing
+			if not Sounds.is_id(Song.plain(riff)) and _shapes[Song.plain(riff)].is_empty():
+				engine.get_riff_shape(riff)
 	if swapping.y and song.count_of(swapping.x, swapping.y) == 0:
 		end_swap() # it was erased, or an undo took it away
 	_update_balance()

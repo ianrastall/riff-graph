@@ -48,7 +48,7 @@ func _run() -> void:
 	check(news == [[Sounds.FIRST, true]], "it is read, and its beat is found")
 	var s: Sounds.Sound = sounds.all[Sounds.FIRST]
 	check(s.name == "Été 1 loop" and s.bars == 4 and s.rate == 48000 and absf(s.tempo() - 108.0) < 0.1 and s.start < 500, "name, tempo, beginning and length are right (%.2f BPM)" % s.tempo())
-	check(engine.get_riff_shape(Sounds.FIRST, 80).size() == 80 and sounds.shape.size() == 80, "the engine has it")
+	check(engine.get_riff_shape(Sounds.FIRST).size() == 80 and sounds.shape.size() == 80, "the engine has it")
 	var junk := folder.path_join("junk.mp3")
 	SongFile.write(junk, "this is not music")
 	news.clear()
@@ -72,7 +72,7 @@ func _run() -> void:
 		s.cut(1000 * i, s.length, 2 if i % 2 else 4)
 		sounds.fit(Sounds.FIRST)
 	await _settle(sounds)
-	check(s.bars == 2 and sounds.shape.size() == 40 and engine.get_riff_shape(Sounds.FIRST + Song.HALF_TIME, 80).size() == 80, "after many changes the last one counts")
+	check(s.bars == 2 and sounds.shape.size() == 40 and engine.get_riff_shape(Sounds.FIRST + Song.HALF_TIME).size() == 80, "after many changes the last one counts")
 	s.cut(-500, 10, 2, 40)
 	check(s.start == 0 and s.semitones == 12 and RiffSound.is_cut(s.pcm, s.rate, s.start, s.length, s.bars, s.semitones, 4), "a cut that cannot be becomes the nearest one that can")
 

@@ -14,6 +14,7 @@
 #include <godot_cpp/variant/vector3i.hpp>
 
 #include "rg_core.h"
+#include "riff_loader.hpp"
 #include "riff_sound.hpp"
 
 // Shared by the stream and its playback, so the audio thread can never be left
@@ -42,7 +43,7 @@ class RiffEngine : public godot::AudioStream {
     GDCLASS(RiffEngine, godot::AudioStream)
 
 public:
-    // Renders the riffs with 3 or 4 beats in a bar, using the contents of riff_kit.bin. May be called again for another time
+    // For songs with 3 or 4 beats in a bar, using the contents of riff_kit.bin. May be called again for another time
     // signature: everything starts afresh, and what was playing has to be played anew.
     bool setup(double mix_rate, const godot::PackedByteArray &kit, int32_t beats);
 
@@ -52,8 +53,14 @@ public:
     // DOUBLE_TIME: at twice the speed, in half the bars.
     static constexpr int32_t HALF_TIME = RG_HALF_TIME;
     static constexpr int32_t DOUBLE_TIME = RG_DOUBLE_TIME;
-    // Loudest sample in each of `count` equal slices, 0..1, for drawing.
-    godot::PackedFloat32Array get_riff_shape(int32_t riff, int32_t count) const;
+    // Riffs are rendered on other threads when they are first asked for. One that has to be heard is, some hundredths of a
+    // second later. What is shown of it may be missing at first: get_riff_shape() is empty then, and get_match() knows
+    // nothing against it. take_news(), to be called every frame, says of which riffs that is known now.
+    godot::PackedInt32Array take_news();
+    void finish_loading(); // waits until all that is placed can be heard
+    int64_t get_loaded_bytes() const;
+    // Loudest sample in each of five parts of every beat, 0..1, for drawing.
+    godot::PackedFloat32Array get_riff_shape(int32_t riff);
 
     // Makes it riff `id`, one of RiffSound.MOST from RiffSound.FIRST_ID on; null takes that riff away. The sound cannot be given twice.
     void set_sound(int32_t id, const godot::Ref<RiffSound> &sound);
@@ -100,11 +107,15 @@ protected:
     static void _bind_methods();
 
 private:
-    struct FreeProfile { void operator()(rg_profile *p) const { rg_profile_free(p); } };
-    std::unordered_map<int32_t, std::unique_ptr<rg_profile, FreeProfile>> profiles_;
-    const rg_profile *profile(int32_t riff);
+    void want(int32_t riff); // to be heard
+    std::unordered_map<int32_t, Studied> known_;
+    const Studied *known(int32_t riff); // NULL if it is not, yet
+    struct Match { int32_t match = 0; float much = 0.0f; bool notes = false; };
+    std::unordered_map<uint64_t, Match> matches_; // one riff << 32 | the other
+    size_t left_ = 0;
 
     EnginePtr engine_;
     struct FreeTake { void operator()(rg_take *t) const { rg_take_free(t); } };
     std::unique_ptr<rg_take, FreeTake> take_; // goes before the engine
+    std::unique_ptr<RiffLoader> loader_; // and so does this
 };

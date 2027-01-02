@@ -21,9 +21,10 @@ static int32_t a_load(atomic_i32 *p) { return (int32_t)_InterlockedOr(p, 0); }
 static void a_store(atomic_i32 *p, int32_t v) { (void)_InterlockedExchange(p, v); }
 static int32_t a_swap(atomic_i32 *p, int32_t v) { return (int32_t)_InterlockedExchange(p, v); }
 static int32_t a_add(atomic_i32 *p, int32_t v) { return (int32_t)_InterlockedExchangeAdd(p, v); } // gives the old value
-typedef void *volatile atomic_sound;
-static rg_sound *a_load_s(const atomic_sound *p) { return _InterlockedCompareExchangePointer((atomic_sound *)p, NULL, NULL); }
-static rg_sound *a_swap_s(atomic_sound *p, rg_sound *s) { return _InterlockedExchangePointer(p, s); }
+typedef void *volatile atomic_ptr;
+static void *a_load_p(const atomic_ptr *p) { return _InterlockedCompareExchangePointer((atomic_ptr *)p, NULL, NULL); }
+static void *a_swap_p(atomic_ptr *p, void *s) { return _InterlockedExchangePointer(p, s); }
+static int a_fill_p(atomic_ptr *p, void *s) { return _InterlockedCompareExchangePointer(p, s, NULL) == NULL; } // only if it is empty
 #else
 #include <stdatomic.h>
 typedef _Atomic int32_t atomic_i32;
@@ -31,9 +32,10 @@ static int32_t a_load(atomic_i32 *p) { return atomic_load(p); }
 static void a_store(atomic_i32 *p, int32_t v) { atomic_store(p, v); }
 static int32_t a_swap(atomic_i32 *p, int32_t v) { return atomic_exchange(p, v); }
 static int32_t a_add(atomic_i32 *p, int32_t v) { return atomic_fetch_add(p, v); }
-typedef _Atomic(rg_sound *) atomic_sound;
-static rg_sound *a_load_s(const atomic_sound *p) { return atomic_load((atomic_sound *)p); }
-static rg_sound *a_swap_s(atomic_sound *p, rg_sound *s) { return atomic_exchange(p, s); }
+typedef _Atomic(void *) atomic_ptr;
+static void *a_load_p(const atomic_ptr *p) { return atomic_load((atomic_ptr *)p); }
+static void *a_swap_p(atomic_ptr *p, void *s) { return atomic_exchange(p, s); }
+static int a_fill_p(atomic_ptr *p, void *s) { void *none = NULL; return atomic_compare_exchange_strong(p, &none, s); } // only if it is empty
 #endif
 
 static void a_store_f(atomic_i32 *p, float f) {
@@ -54,7 +56,7 @@ static float a_load_f(atomic_i32 *p) {
 #define LANES (RG_TRACKS + 1) // the last lane plays hover previews
 #define PREVIEW RG_TRACKS
 #define RELEASES 6
-#define BUILDERS 16 // threads that render the riffs at the start
+#define LOADERS 16 // threads that render riffs, when many are wanted at once
 #define DUCK 0.9f  // how far a riff steps back while the next one leads in
 
 typedef struct voice {
@@ -72,11 +74,22 @@ typedef struct lane {
     float level;
 } lane;
 
+typedef struct loaded { // a riff that has been rendered
+    retiree gone;       // first
+    riff_data data;
+} loaded;
+
 struct rg_engine {
+    // Read-only once created.
     double sample_rate;
-    uint32_t beats, bar_frames;
-    rg_room room;                                            // as are these:
-    riff_data riffs[3][RG_RIFFS + 1]; // read-only once created; by rg_speed()
+    uint32_t beats, bar_frames, step;
+    rg_kit kit;
+    rg_early early[RG_WORLD + 1]; // one for each family
+    rg_room room;
+
+    // Filled by whoever loads a riff, emptied by the control thread.
+    atomic_ptr riffs[3][RG_RIFFS + 1]; // loaded *, by rg_speed(); NULL while nobody needs it
+    atomic_i32 kilobytes;              // of all of these
 
     // Written by the control thread.
     atomic_i32 cells[RG_TRACKS][RG_BARS]; // riff | bar_in_riff << 16
@@ -84,8 +97,9 @@ struct rg_engine {
     atomic_i32 muted[RG_TRACKS];
     atomic_i32 volume[RG_TRACKS]; // float bits
     atomic_i32 room_amount;       // float bits
-    atomic_sound sounds[RG_SOUNDS];
-    rg_sound *retired; // replaced, but perhaps still fading out
+    atomic_ptr sounds[RG_SOUNDS]; // rg_sound *
+    uint32_t used[3][RG_RIFFS + 1], uses; // when each riff was last asked for, counting the times that any was
+    retiree *retired; // replaced, but perhaps still fading out
     atomic_i32 loop_bars, playing, seek_bar /* bar + 1, 0 = none */, audition;
 
     // Written by the audio thread.
@@ -220,78 +234,166 @@ static int is_sound(int32_t riff) {
 }
 
 static const riff_data *data_in(const rg_engine *e, const rg_sound *s, int32_t riff) {
-    if (!is_sound(riff)) return &e->riffs[rg_speed(riff)][riff & ~RG_SPEEDS];
+    if (!is_sound(riff)) {
+        const loaded *l = a_load_p(&e->riffs[rg_speed(riff)][riff & ~RG_SPEEDS]);
+        return l ? &l->data : NULL;
+    }
     return s && s->at[rg_speed(riff)].lr ? &s->at[rg_speed(riff)] : NULL; // four bars have no half time
 }
 
-// For the control thread. `riff` must be one that exists.
+// For the control thread: NULL if it is not loaded. `riff` must be one that exists.
 static const riff_data *data_of(const rg_engine *e, int32_t riff) {
-    return data_in(e, is_sound(riff) ? a_load_s(&e->sounds[(riff & ~RG_SPEEDS) - RG_FIRST_SOUND]) : NULL, riff);
+    return data_in(e, is_sound(riff) ? a_load_p(&e->sounds[(riff & ~RG_SPEEDS) - RG_FIRST_SOUND]) : NULL, riff);
 }
 
-// For the audio thread: NULL for a sound that has been taken away, or for none.
+// For the audio thread: NULL for a riff that is not loaded, a sound that has been taken away, or for none.
 static const riff_data *data_now(const rg_engine *e, int32_t riff) {
     return riff ? data_in(e, is_sound(riff) ? e->now[(riff & ~RG_SPEEDS) - RG_FIRST_SOUND] : NULL, riff) : NULL;
 }
 
 uint32_t rg_bars_of(const rg_engine *e, int32_t riff) {
     if (riff < 0 || !is_sound(riff)) return rg_riff_bars(riff) && rg_get_riff(riff & ~RG_SPEEDS)->beats == e->beats ? rg_riff_bars(riff) : 0u;
-    const rg_sound *s = a_load_s(&e->sounds[(riff & ~RG_SPEEDS) - RG_FIRST_SOUND]);
+    const rg_sound *s = a_load_p(&e->sounds[(riff & ~RG_SPEEDS) - RG_FIRST_SOUND]);
     if (!s) return 0;
     return rg_bars_at_speed((uint32_t)s->bars, riff);
 }
 
-// --- Building the riffs ----------------------------------------------------
-typedef struct build {
-    rg_engine *e;
-    const rg_kit *kit;
-    uint32_t step;
-    rg_early early[RG_WORLD + 1]; // one for each family
-    atomic_i32 places, next, failed;
-} build;
+// --- Loading ----------------------------------------------------------------
+static void free_loaded(retiree *r) {
+    loaded *l = (loaded *)r;
+    free(l->data.lr);
+    free(l);
+}
 
-static int build_riff(build *b, int32_t riff) {
-    rg_engine *e = b->e;
-    riff_data *d = (riff_data *)data_of(e, riff);
+static void free_sound(retiree *r) { rg_sound_free((rg_sound *)r); }
+
+static loaded *render_riff(const rg_engine *e, int32_t riff) {
+    const rg_riff_info *info = rg_get_riff(riff & ~RG_SPEEDS);
+    loaded *l = calloc(1, sizeof *l);
+    if (!l) return NULL;
+    l->gone.free = free_loaded;
+    riff_data *d = &l->data;
     d->body = rg_riff_bars(riff) * e->bar_frames;
     d->total = d->body + e->bar_frames;
+    d->room = rg_room_level(info->family);
     const size_t samples = (size_t)d->total * 2u;
-    const rg_family family = rg_get_riff(riff & ~RG_SPEEDS)->family;
     float *lr = calloc(samples, sizeof *lr);
     d->lr = malloc(samples * sizeof *d->lr);
-    const int ok = lr && d->lr && rg_render_riff(riff & ~RG_SPEEDS, b->kit, e->sample_rate,
-                                                 (double)b->step * rg_riff_bars(riff) / rg_get_riff(riff & ~RG_SPEEDS)->bars, lr, d->body, d->total, &b->early[family]);
+    const int ok = lr && d->lr && rg_render_riff(riff & ~RG_SPEEDS, &e->kit, e->sample_rate, (double)e->step * rg_riff_bars(riff) / info->bars,
+                                                 lr, d->body, d->total, &e->early[info->family]);
     if (ok) {
-        d->room = rg_room_level(family);
         float top = 1e-9f;
         for (size_t i = 0; i < samples; ++i) top = fmaxf(top, fabsf(lr[i]));
         d->scale = top / 32767.0f;
         for (size_t i = 0; i < samples; ++i) d->lr[i] = (int16_t)lrintf(lr[i] * (32767.0f / top));
     }
     free(lr);
-    return ok;
+    if (ok) return l;
+    free_loaded(&l->gone);
+    return NULL;
 }
+
+static int32_t kilobytes(const riff_data *d) { return (int32_t)(d->total / 256u) + 1; }
+
+static int load_one(rg_engine *e, int32_t riff) {
+    atomic_ptr *place = &e->riffs[rg_speed(riff)][riff & ~RG_SPEEDS];
+    if (a_load_p(place)) return 1;
+    loaded *l = render_riff(e, riff);
+    if (!l) return 0;
+    const int32_t size = kilobytes(&l->data);
+    if (a_fill_p(place, l)) (void)a_add(&e->kilobytes, size);
+    else free_loaded(&l->gone); // another thread was faster
+    return 1;
+}
+
+typedef struct loading { rg_engine *e; const int32_t *riffs; int count; volatile long next, failed; } loading;
+
+static void load_some(void *job) {
+    loading *x = job;
+    for (long n; (n = rg_next(&x->next)) < x->count;) {
+        static const int32_t speeds[3] = {0, RG_HALF_TIME, RG_DOUBLE_TIME};
+        const int32_t riff = x->riffs ? x->riffs[n] : (int32_t)(n / 3 + 1) | speeds[n % 3];
+        if (!is_sound(riff) && rg_bars_of(x->e, riff) && !load_one(x->e, riff)) x->failed = 1;
+    }
+}
+
+int rg_load(rg_engine *e, const int32_t *riffs, int count) {
+    loading x = {.e = e, .riffs = riffs, .count = riffs ? count : 3 * RG_RIFFS};
+    rg_in_parallel(load_some, &x, x.count < LOADERS ? x.count : LOADERS);
+    return !x.failed;
+}
+
+int rg_loaded(const rg_engine *e, int32_t riff) { return rg_bars_of(e, riff) && data_of(e, riff); }
+
+size_t rg_loaded_bytes(const rg_engine *e) { return (size_t)a_load((atomic_i32 *)&e->kilobytes) * 1024u; }
+
+static void touch(rg_engine *e, int32_t riff) {
+    if (riff && !is_sound(riff)) e->used[rg_speed(riff)][riff & ~RG_SPEEDS] = ++e->uses;
+}
+
+// Something that was replaced is freed once the audio thread cannot be using it: a call of rg_render() that began
+// after the change has been seen, and since then it has made more frames than the old sound needs to fade.
+static void retire(rg_engine *e, retiree *old) {
+    old->begun = a_load(&e->begun);
+    old->unseen = 1;
+    old->next = e->retired;
+    e->retired = old;
+}
+
+static void free_retired(rg_engine *e) {
+    const int32_t begun = a_load(&e->begun), done = a_load(&e->done);
+    for (retiree **p = &e->retired; *p;) {
+        retiree *r = *p;
+        if (r->unseen && r->begun != begun) {
+            r->unseen = 0;
+            r->done = done;
+        }
+        if (!r->unseen && (uint32_t)done - (uint32_t)r->done > (uint32_t)(2.0f / e->fade_step) + 2u * CHUNK) {
+            *p = r->next;
+            r->free(r);
+        } else {
+            p = &r->next;
+        }
+    }
+}
+
+void rg_keep(rg_engine *e, size_t bytes) {
+    free_retired(e);
+    if (rg_loaded_bytes(e) <= bytes) return;
+    uint8_t in_use[3][RG_RIFFS + 1] = {0};
+    const int32_t heard = a_load(&e->audition);
+    if (heard && !is_sound(heard)) in_use[rg_speed(heard)][heard & ~RG_SPEEDS] = 1;
+    for (int t = 0; t < RG_TRACKS; ++t)
+        for (int b = 0; b < RG_BARS; ++b) {
+            const int32_t here[2] = {a_load(&e->cells[t][b]) & 0xffff, a_load(&e->leads[t][b])};
+            for (int i = 0; i < 2; ++i)
+                if (here[i] && !is_sound(here[i])) in_use[rg_speed(here[i])][here[i] & ~RG_SPEEDS] = 1;
+        }
+    while (rg_loaded_bytes(e) > bytes) {
+        int speed = -1, riff = 0;
+        for (int i = 0; i < 3; ++i)
+            for (int r = 1; r <= RG_RIFFS; ++r)
+                if (!in_use[i][r] && a_load_p(&e->riffs[i][r]) && (speed < 0 || e->used[i][r] < e->used[speed][riff])) { speed = i; riff = r; }
+        if (speed < 0) return; // all of it is in use
+        loaded *l = a_swap_p(&e->riffs[speed][riff], NULL);
+        (void)a_add(&e->kilobytes, -kilobytes(&l->data));
+        retire(e, &l->gone);
+    }
+}
+
+typedef struct places { rg_engine *e; volatile long next, failed; } places;
 
 static void build_places(void *job) {
-    build *b = job;
-    for (int32_t f; (f = a_add(&b->places, 1)) <= RG_WORLD;)
-        if (!rg_early_make(&b->early[f], b->e->sample_rate, f)) a_store(&b->failed, 1);
-}
-
-static void build_some(void *job) {
-    build *b = job;
-    for (;;) {
-        static const int32_t speeds[3] = {0, RG_HALF_TIME, RG_DOUBLE_TIME};
-        const int32_t n = a_add(&b->next, 1);
-        if (n >= 3 * RG_RIFFS || a_load(&b->failed)) return;
-        const int32_t which = (n % RG_RIFFS + 1) | speeds[n / RG_RIFFS];
-        if (rg_bars_of(b->e, which) && !build_riff(b, which)) a_store(&b->failed, 1);
-    }
+    places *p = job;
+    for (long f; (f = rg_next(&p->next)) <= RG_WORLD;)
+        if (!rg_early_make(&p->e->early[f], p->e->sample_rate, (int)f)) p->failed = 1;
 }
 
 rg_engine *rg_create(double sample_rate, uint32_t beats, const void *kit_data, size_t kit_bytes) {
     const rg_kit kit = {kit_data, kit_bytes};
     if ((beats != 3u && beats != 4u) || !rg_kit_valid(&kit)) return NULL;
+    for (int32_t r = 1; r <= RG_RIFFS; ++r)
+        if (k_riffs[r].beats == beats && !rg_riff_has_notes(r, &kit)) return NULL;
     rg_engine *e = calloc(1, sizeof *e);
     if (!e) return NULL;
     e->sample_rate = sample_rate >= 8000.0 && sample_rate <= 384000.0 ? sample_rate : 48000.0;
@@ -302,12 +404,13 @@ rg_engine *rg_create(double sample_rate, uint32_t beats, const void *kit_data, s
     e->beats = beats;
     e->bar_frames = step * 4u * beats;
 
-    build b = {.e = e, .kit = &kit, .step = step};
-    if (!rg_room_make(&e->room, e->sample_rate) || !rg_tail_make(&e->tail, &e->room)) a_store(&b.failed, 1);
-    else rg_in_parallel(build_places, &b, BUILDERS);
-    if (!a_load(&b.failed)) rg_in_parallel(build_some, &b, BUILDERS);
-    for (int f = 0; f <= RG_WORLD; ++f) rg_early_free(&b.early[f]);
-    if (a_load(&b.failed)) {
+    e->step = step;
+    e->kit = kit;
+
+    places p = {.e = e};
+    if (!rg_room_make(&e->room, e->sample_rate) || !rg_tail_make(&e->tail, &e->room)) p.failed = 1;
+    else rg_in_parallel(build_places, &p, RG_WORLD + 1);
+    if (p.failed) {
         rg_destroy(e);
         return NULL;
     }
@@ -331,28 +434,47 @@ rg_engine *rg_create(double sample_rate, uint32_t beats, const void *kit_data, s
 void rg_destroy(rg_engine *e) {
     if (!e) return;
     for (int i = 0; i < 3; ++i)
-        for (int r = 1; r <= RG_RIFFS; ++r) free(e->riffs[i][r].lr);
-    for (int i = 0; i < RG_SOUNDS; ++i) rg_sound_free(a_load_s(&e->sounds[i]));
+        for (int r = 1; r <= RG_RIFFS; ++r) {
+            loaded *l = a_load_p(&e->riffs[i][r]);
+            if (l) free_loaded(&l->gone);
+        }
+    for (int i = 0; i < RG_SOUNDS; ++i) rg_sound_free(a_load_p(&e->sounds[i]));
     while (e->retired) {
-        rg_sound *s = e->retired;
-        e->retired = s->next;
-        rg_sound_free(s);
+        retiree *r = e->retired;
+        e->retired = r->next;
+        r->free(r);
     }
+    for (int f = 0; f <= RG_WORLD; ++f) rg_early_free(&e->early[f]);
     rg_tail_free(&e->tail);
     rg_room_free(&e->room);
     free(e);
 }
 
 uint32_t rg_riff_frames(const rg_engine *e, int32_t riff, uint32_t *body) {
-    if (!rg_bars_of(e, riff)) return 0;
-    if (body) *body = data_of(e, riff)->body;
-    return data_of(e, riff)->total;
+    const uint32_t bars = rg_bars_of(e, riff);
+    if (!bars) return 0;
+    if (body) *body = bars * e->bar_frames;
+    return is_sound(riff) ? data_of(e, riff)->total : (bars + 1u) * e->bar_frames;
 }
 
-void rg_riff_read(const rg_engine *e, int32_t riff, uint32_t from, uint32_t frames, float *lr) {
-    const riff_data *d = data_of(e, riff);
+static void read_from(const riff_data *d, uint32_t from, uint32_t frames, float *lr) {
     memset(lr, 0, (size_t)frames * 2u * sizeof *lr);
-    rg_mix(lr, d->lr + (size_t)from * 2u, frames, d->scale, 0.0f);
+    if (d) rg_mix(lr, d->lr + (size_t)from * 2u, frames, d->scale, 0.0f);
+}
+
+void rg_riff_read(rg_engine *e, int32_t riff, uint32_t from, uint32_t frames, float *lr) {
+    (void)rg_load(e, &riff, 1);
+    touch(e, riff);
+    read_from(data_of(e, riff), from, frames, lr);
+}
+
+int rg_look_at(const rg_engine *e, int32_t riff, float *lr) {
+    if (!rg_bars_of(e, riff)) return 0;
+    loaded *l = is_sound(riff) ? NULL : render_riff(e, riff);
+    const riff_data *d = is_sound(riff) ? data_of(e, riff) : l ? &l->data : NULL;
+    if (d) read_from(d, 0, d->body, lr);
+    if (l) free_loaded(&l->gone);
+    return d != NULL;
 }
 
 uint32_t rg_beats(const rg_engine *e) { return e->beats; }
@@ -366,11 +488,16 @@ static int valid_track(int32_t t) { return t >= 0 && t < RG_TRACKS; }
 
 void rg_set_cell(rg_engine *e, int32_t track, int32_t bar, int32_t riff, int32_t bar_in_riff) {
     if (!valid_track(track) || bar < 0 || bar >= RG_BARS) return;
-    a_store(&e->cells[track][bar], bar_in_riff >= 0 && bar_in_riff < (int32_t)rg_bars_of(e, riff) ? riff | (bar_in_riff << 16) : 0);
+    const int there = bar_in_riff >= 0 && bar_in_riff < (int32_t)rg_bars_of(e, riff);
+    if (there) touch(e, riff);
+    a_store(&e->cells[track][bar], there ? riff | (bar_in_riff << 16) : 0);
 }
 
 void rg_set_lead(rg_engine *e, int32_t track, int32_t bar, int32_t riff) {
-    if (valid_track(track) && bar >= 0 && bar < RG_BARS) a_store(&e->leads[track][bar], rg_bars_of(e, riff) ? riff : 0);
+    if (!valid_track(track) || bar < 0 || bar >= RG_BARS) return;
+    if (!rg_bars_of(e, riff)) riff = 0;
+    touch(e, riff);
+    a_store(&e->leads[track][bar], riff);
 }
 
 void rg_set_loop_bars(rg_engine *e, int32_t bars) {
@@ -396,36 +523,21 @@ void rg_seek(rg_engine *e, int32_t bar) {
     if (bar >= 0 && bar < RG_BARS) a_store(&e->seek_bar, bar + 1);
 }
 
-void rg_audition(rg_engine *e, int32_t riff) { a_store(&e->audition, rg_bars_of(e, riff) ? riff : 0); }
+void rg_audition(rg_engine *e, int32_t riff) {
+    if (!rg_bars_of(e, riff)) riff = 0;
+    touch(e, riff);
+    a_store(&e->audition, riff);
+}
 
-// A sound that was replaced is freed once the audio thread cannot be using it: a call of rg_render() that began
-// after the change has been seen, and since then it has made more frames than the old sound needs to fade.
 void rg_set_sound(rg_engine *e, int32_t id, rg_sound *s) {
     if (!is_sound(id) || (id & RG_SPEEDS) || (s && (s->beats != (int32_t)e->beats || s->at[0].body != (uint32_t)s->bars * e->bar_frames))) {
         rg_sound_free(s);
         return;
     }
-    rg_sound *old = a_swap_s(&e->sounds[id - RG_FIRST_SOUND], s);
-    const int32_t begun = a_load(&e->begun), done = a_load(&e->done);
-    if (old) {
-        old->begun = begun;
-        old->unseen = 1;
-        old->next = e->retired;
-        e->retired = old;
-    }
-    for (rg_sound **p = &e->retired; *p;) {
-        rg_sound *r = *p;
-        if (r->unseen && r->begun != begun) {
-            r->unseen = 0;
-            r->done = done;
-        }
-        if (!r->unseen && (uint32_t)done - (uint32_t)r->done > (uint32_t)(2.0f / e->fade_step) + 2u * CHUNK) {
-            *p = r->next;
-            rg_sound_free(r);
-        } else {
-            p = &r->next;
-        }
-    }
+    if (s) s->gone.free = free_sound;
+    rg_sound *old = a_swap_p(&e->sounds[id - RG_FIRST_SOUND], s);
+    if (old) retire(e, &old->gone);
+    free_retired(e);
 }
 
 void rg_read_state(rg_engine *e, rg_state *out) {
@@ -442,7 +554,9 @@ void rg_read_state(rg_engine *e, rg_state *out) {
 // result is 0; otherwise the old sound rings out or fades, and the new one comes in.
 static int lane_aim(rg_engine *e, lane *l, voice *m, int32_t riff, uint32_t pos, float fade_step) {
     const riff_data *d = data_now(e, riff);
-    if (!d || pos >= d->body) { riff = 0; d = NULL; pos = 0; } // one of the user's sounds, gone or shorter since
+    // Not loaded yet: until it is, what was playing goes on, if there is any of it left.
+    if (!d && riff && !is_sound(riff) && m->riff && m->pos < m->d->body && m->d == data_now(e, m->riff)) return 0;
+    if (!d || pos >= d->body) { riff = 0; d = NULL; pos = 0; } // or one of the user's sounds, gone or shorter since
     if (m->riff == riff && m->d == d && (riff == 0 || m->pos == pos)) return 0;
 
     if (m->riff) {
@@ -589,7 +703,7 @@ static void render(rg_engine *e, float *out_lr, float *const *tracks, float *con
     uint32_t done = 0;
     const int32_t made = (int32_t)frames;
     (void)a_add(&e->begun, 1); // before looking: what is replaced from now on will be seen next time
-    for (int i = 0; i < RG_SOUNDS; ++i) e->now[i] = a_load_s(&e->sounds[i]);
+    for (int i = 0; i < RG_SOUNDS; ++i) e->now[i] = a_load_p(&e->sounds[i]);
     for (int i = 0; i < LANES; ++i)
         for (int r = 0; r < RELEASES; ++r) {
             voice *v = &e->lanes[i].release[r];

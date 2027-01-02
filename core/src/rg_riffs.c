@@ -17,7 +17,7 @@
 #define SWING 0.14 // off-beat 16ths land this fraction of a step late
 
 typedef struct canvas {
-    float *lr;
+    float *lr; // NULL: only to see whether the kit has every note
     uint32_t body, total;
     double step, sr;
     uint32_t rng;
@@ -63,7 +63,7 @@ static void kit_samples(float *out, const rg_kit_note *n, uint32_t count, uint64
 static void play_note(canvas *c, uint32_t at, const rg_kit_note *n, double speed, double dur, double release,
                       double amp, double pan) {
     static const double rise = 0.0005;
-    if (at >= c->total) return;
+    if (!c->lr || at >= c->total) return;
     uint32_t frames = frames_of(c, dur + release);
     if (frames > c->total - at) frames = c->total - at;
     const uint64_t step = (uint64_t)llround(speed * RG_KIT_RATE / c->sr * 4294967296.0);
@@ -147,6 +147,7 @@ static void play_parts(canvas *c, const part *p, int count) {
 // --- Effects ---------------------------------------------------------------
 static int echo(canvas *c, double steps, double feedback, double mix) {
     const uint32_t d = (uint32_t)(steps * c->step);
+    if (!c->lr) return 1;
     float *wet = calloc((size_t)c->total * 2u, sizeof(float));
     if (!wet) return 0;
     for (uint32_t i = d; i < c->total; ++i) { // ping-pong: each repeat swaps sides
@@ -1341,6 +1342,11 @@ static int write_riff(canvas *c, int32_t riff) {
     default:
         return 0;
     }
+}
+
+int rg_riff_has_notes(int32_t riff, const rg_kit *kit) {
+    canvas c = {.body = 1, .total = 1, .step = 1.0, .sr = 48000.0, .rng = 0x9E3779B9u * (uint32_t)riff, .kit = kit};
+    return write_riff(&c, riff) && !c.missing;
 }
 
 int rg_render_riff(int32_t riff, const rg_kit *kit, double sample_rate, double step_frames, float *lr,

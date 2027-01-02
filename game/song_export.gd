@@ -4,6 +4,8 @@ class_name SongExport
 const EXTENSION := "wav"
 const RATE := 48000.0 ## whatever the sound card uses
 
+static var _kit := PackedByteArray()
+
 var song: Song ## a copy
 var muted: Array[bool]
 var volumes: Array[int]
@@ -23,6 +25,13 @@ func _init(from: Song, its_muted: Array[bool], its_volumes: Array[int], its_lead
 	for b in song.blocks: # only those that are heard
 		if its_sounds.has(Song.plain(b.z)):
 			sounds[Song.plain(b.z)] = its_sounds[Song.plain(b.z)].copy()
+
+
+## The recordings that all riffs are made of; held once for all engines.
+static func kit() -> PackedByteArray:
+	if _kit.is_empty():
+		_kit = FileAccess.get_file_as_bytes("res://riff_kit.bin")
+	return _kit
 
 
 ## Gives an engine every block and lead-in of a song.
@@ -72,7 +81,7 @@ func track_paths(folder: String, name: String) -> Dictionary:
 ## Writes {track: path}; track RiffEngine.ALL_TRACKS is the whole song. Gives "" or the path that failed.
 func write(paths: Dictionary) -> String:
 	var engine := RiffEngine.new()
-	if not engine.setup(RATE, FileAccess.get_file_as_bytes("res://riff_kit.bin"), song.beats):
+	if not engine.setup(RATE, kit(), song.beats):
 		return paths.values()[0]
 	if not Sounds.give(sounds, engine, RATE):
 		return paths.values()[0]

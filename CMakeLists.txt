@@ -67,7 +67,7 @@ FetchContent_Declare(godot-cpp
     EXCLUDE_FROM_ALL SYSTEM)
 FetchContent_MakeAvailable(godot-cpp)
 
-add_library(riff_engine SHARED extension/riff_engine.cpp extension/riff_sound.cpp extension/desktop.cpp extension/register_types.cpp)
+add_library(riff_engine SHARED extension/riff_engine.cpp extension/riff_loader.cpp extension/riff_sound.cpp extension/desktop.cpp extension/register_types.cpp)
 target_link_libraries(riff_engine PRIVATE rg_core godot::cpp shell32 ole32 propsys mfplat mfreadwrite mfuuid delayimp)
 # Not every Windows has the media features; the game must open without them.
 target_link_options(riff_engine PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)

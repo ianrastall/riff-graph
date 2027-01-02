@@ -67,21 +67,27 @@ static void listen(moment *m, const rg_spectra *f, double rate) {
 rg_profile *rg_profile_of(const rg_engine *e, int32_t riff) {
     uint32_t body;
     if (!rg_riff_frames(e, riff, &body)) return NULL;
+    float *lr = malloc((size_t)body * 2u * sizeof *lr);
+    rg_profile *p = lr && rg_look_at(e, riff, lr) ? rg_profile_from(e, riff, lr) : NULL;
+    free(lr);
+    return p;
+}
+
+rg_profile *rg_profile_from(const rg_engine *e, int32_t riff, const float *lr) {
+    uint32_t body;
+    if (!rg_riff_frames(e, riff, &body)) return NULL;
     const double rate = rg_sample_rate(e);
     const int beats = (int)rg_beats(e), here = (int)rg_bars_of(e, riff) * beats * 4;
     rg_profile *p = calloc(1, sizeof *p);
-    float *lr = malloc((size_t)body * 4u * sizeof *lr);
+    float *l = malloc((size_t)body * 2u * sizeof *l), *r = l ? l + body : NULL;
     rg_spectra f = {0};
-    if (!p || !lr || !rg_spectra_make(&f, rg_spectra_size(rate))) {
-        free(p); free(lr);
+    if (!p || !l || !rg_spectra_make(&f, rg_spectra_size(rate))) {
+        free(p); free(l);
         return NULL;
     }
-    rg_riff_read(e, riff, 0, body, lr + (size_t)body * 2u);
-    float *l = lr, *r = lr + body; // from after them, so the order is safe
     for (uint32_t i = 0; i < body; ++i) {
-        const float a = lr[(size_t)body * 2u + i * 2u], b = lr[(size_t)body * 2u + i * 2u + 1u];
-        l[i] = a;
-        r[i] = b;
+        l[i] = lr[i * 2u];
+        r[i] = lr[i * 2u + 1u];
     }
     p->steps = 16 * beats;
     for (int s = 0; s < p->steps; ++s) {
@@ -90,7 +96,7 @@ rg_profile *rg_profile_of(const rg_engine *e, int32_t riff) {
         listen(&p->now[s], &f, rate);
     }
     rg_spectra_free(&f);
-    free(lr);
+    free(l);
     return p;
 }
 

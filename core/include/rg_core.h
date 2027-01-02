@@ -14,7 +14,7 @@ extern "C" {
 
 #define RG_TRACKS 8
 #define RG_BARS 1024 // the longest song: 38 minutes in 4/4
-#define RG_RIFFS 122 // riff ids are 1..RG_RIFFS; 0 means "nothing"
+#define RG_RIFFS 384 // riff ids are 1..RG_RIFFS; 0 means "nothing"
 #define RG_BPM 108.0
 
 // Added to the id of a two-bar riff: the same hits and notes, twice as far apart, so it lasts four bars.
@@ -24,7 +24,7 @@ extern "C" {
 #define RG_DOUBLE_TIME 2048
 #define RG_SPEEDS (RG_HALF_TIME | RG_DOUBLE_TIME)
 
-typedef enum rg_family { RG_DRUMS = 0, RG_BASS, RG_CHORDS, RG_LEAD, RG_PERCUSSION, RG_STRINGS, RG_WINDS, RG_WORLD } rg_family;
+typedef enum rg_family { RG_DRUMS = 0, RG_BASS, RG_CHORDS, RG_LEAD, RG_PERCUSSION, RG_STRINGS, RG_WINDS, RG_WORLD, RG_FAMILIES } rg_family;
 
 typedef struct rg_riff_info {
     const char *name;

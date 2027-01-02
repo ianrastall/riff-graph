@@ -894,6 +894,19 @@ static void test_export(void) {
     rg_destroy(e); rg_destroy(live);
 }
 
+static void test_catalogue(void) {
+    int count[RG_FAMILIES][5] = {{0}}, alike = 0;
+    for (int r = 1; r <= RG_RIFFS; ++r) {
+        const rg_riff_info *info = rg_get_riff(r);
+        ++count[info->family][info->beats];
+        for (int o = 1; o < r; ++o) alike += !strcmp(info->name, rg_get_riff(o)->name);
+    }
+    int even = 1;
+    for (int f = 0; f < RG_FAMILIES; ++f) even &= count[f][4] == 36 && count[f][3] == 12;
+    CHECK(even, "every family has 36 riffs in 4/4 and 12 in 3/4");
+    CHECK(!alike, "no two riffs have the same name");
+}
+
 static void test_loading(void) {
     rg_engine *e = new_engine(), *all = new_engine();
     const uint32_t bar = rg_frames_per_bar(e);
@@ -1358,7 +1371,7 @@ int main(int argc, char **argv) {
     if (!group || group == 4) test_odd_sample_rates();
     if (!group || group == 5) test_edits_do_not_click();
     if (!group || group == 6) test_preview_is_in_time();
-    if (!group || group == 7) { test_mute_and_bad_input(); test_volume(); test_long_song(); test_loading(); }
+    if (!group || group == 7) { test_mute_and_bad_input(); test_volume(); test_long_song(); test_catalogue(); test_loading(); }
     if (!group || group == 8) { test_damaged_kit(); test_randomly_damaged_kits(0); }
     for (int q = 1; q < 8; ++q) // 20,000 in all
         if (!group || group == (q < 4 ? 11 : 16) + q) test_randomly_damaged_kits((uint32_t)q);

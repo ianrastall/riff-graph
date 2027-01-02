@@ -512,7 +512,7 @@ func _three_in_a_bar(cell: Callable, tile: Callable) -> void:
 	for id in range(1, tray.riffs.size() + 1):
 		if tray.riffs[id - 1].family >= 0:
 			riffs.append(id)
-	check(riffs.size() == 31 and riffs.all(func(id: int) -> bool: return tray.riffs[id - 1].beats == 3), "and the shelf has only riffs in three")
+	check(riffs.size() == 96 and riffs.all(func(id: int) -> bool: return tray.riffs[id - 1].beats == 3), "and the shelf has only riffs in three")
 	var of_family := func(family: int) -> int:
 		return riffs.filter(func(id: int) -> bool: return tray.riffs[id - 1].family == family)[0]
 	if not main.playing:

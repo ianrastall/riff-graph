@@ -30,7 +30,7 @@ function(riff_strict target)
 endfunction()
 
 # --- Sound engine (C17, no dependencies) ---
-add_library(rg_core STATIC core/src/rg_core.c core/src/rg_riffs.c core/src/rg_kit.c core/src/rg_dsp.c core/src/rg_threads.c core/src/rg_export.c core/src/rg_sound.c core/src/rg_spectra.c core/src/rg_match.c core/src/rg_room.c ${RIFF_ASSEMBLY})
+add_library(rg_core STATIC core/src/rg_core.c core/src/rg_riffs.c core/src/rg_book.c core/src/rg_kit.c core/src/rg_dsp.c core/src/rg_threads.c core/src/rg_export.c core/src/rg_sound.c core/src/rg_spectra.c core/src/rg_match.c core/src/rg_room.c ${RIFF_ASSEMBLY})
 target_include_directories(rg_core PUBLIC core/include PRIVATE core/src)
 set_target_properties(rg_core PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 riff_strict(rg_core)

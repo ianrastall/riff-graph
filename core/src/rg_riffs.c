@@ -4,6 +4,7 @@
 // No riff plays a B, the one note of the key that would sour against the F
 // chord, so the chords of any riff agree with those of any other. Riffs from 92 on are in three: a bar
 // has twelve steps.
+#include "rg_book.h"
 #include "rg_riffs.h"
 
 #include <math.h>
@@ -160,6 +161,125 @@ static int echo(canvas *c, double steps, double feedback, double mix) {
     return 1;
 }
 
+// --- The book ---------------------------------------------------------------
+// How long an instrument takes to fall silent once it is let go, in seconds.
+static double release_of(rg_kit_instrument who) {
+    switch (who) {
+    case KIT_BASS: case KIT_PICK_BASS: case KIT_VINTAGE_BASS: case KIT_DOUBLE_BASS: case KIT_STEEL_GUITAR: return 0.06;
+    case KIT_FLUTE: case KIT_CLARINET: case KIT_OBOE: case KIT_BASSOON: case KIT_HARMONICA: case KIT_ORGAN: return 0.08;
+    case KIT_PIANO_SOFT: case KIT_PIANO_FIRM: return 0.25;
+    case KIT_VIBES: case KIT_HARP: case KIT_GLOCKENSPIEL: return 0.4;
+    case KIT_ZITHER: case KIT_THUMB_PIANO: return 0.25;
+    default: return 0.13;
+    }
+}
+
+static void from_line(canvas *c, const rg_line *l, int step, double late, double steps, int midi, double amp, double pan) {
+    const double d = steps + l->ring;
+    recorded(c, (rg_kit_instrument)l->who, step, late, d < 0.4 ? 0.4 : d, midi, amp * l->amp * (0.96 + 0.08 * chance(c)), release_of((rg_kit_instrument)l->who), l->pan + pan);
+}
+
+static int second_take(int drum) {
+    switch (drum) {
+    case HIT_SNARE: case HIT_GHOST: case HIT_HAT: case HIT_SOFT_HAT: case HIT_RIDE: case HIT_SHAKE_DOWN: case HIT_SHAKE_UP:
+    case HIT_TAMBOURINE: case HIT_CONGA: case HIT_BONGO_HIGH: case HIT_CLAP: case HIT_BLOCK_HIGH: case HIT_BLOCK_LOW: case HIT_CLAVES:
+    case HIT_COWBELL: case HIT_CABASA: case HIT_AGOGO_HIGH: case HIT_TRIANGLE_SHUT: case HIT_TIMBALE_HIGH: case HIT_LOG_HIGH: return 1;
+    default: return 0;
+    }
+}
+
+// The signs of a line without its spaces; 0 if they do not fill `steps` a whole number of times.
+static int signs_of(const char *at, char out[64], int steps) {
+    int n = 0;
+    for (; *at; ++at) {
+        if (*at == ' ') continue;
+        if (n == 64) return 0;
+        out[n++] = *at;
+    }
+    return n && (n == 1 || steps % n == 0) ? n : 0;
+}
+
+static int play_drum(canvas *c, const rg_line *l, int steps) {
+    char sign[64];
+    const int n = signs_of(l->at, sign, steps);
+    for (int s = 0; n && s < steps; ++s) {
+        const char x = sign[s % n];
+        const double amp = x == 'X' ? 1.0 : x == 'x' ? 0.72 : x == 'o' ? 0.45 : 0.0;
+        if (amp == 0.0 && x != '.') return 0;
+        if (amp > 0.0) hit_for(c, (rg_kit_drum)(l->drum + (second_take(l->drum) && chance(c) < 0.5)), s, l->ring > 0.0f ? l->ring : 16.0, amp * l->amp, l->pan);
+    }
+    return n;
+}
+
+static int play_figure(canvas *c, const rg_line *l, int steps, int bar) {
+    char sign[64];
+    int n = signs_of(l->at, sign, steps);
+    if (n == 1) { // one sign: once in every bar
+        while (n < bar) sign[n++] = '.';
+    }
+    for (int s = 0; n && s < steps; ++s) {
+        const char x = sign[s % n];
+        if (x == '.' || x == ',') continue;
+        int last = s + 1;
+        while (last < steps && sign[last % n] == '.') ++last;
+        const double held = last - s;
+        const signed char *set = rg_note_sets[l->notes][s / bar];
+        if (x == '#' || x == '*') {
+            const double amp = x == '#' ? 0.8 : 0.52;
+            if (l->notes == N_STRINGS) {
+                for (int k = x == '#' ? 0 : 2; k < 6; ++k)
+                    if (set[k]) from_line(c, l, s, x == '#' ? 0.011 * k : 0.007 * (5 - k), held, set[k], amp * (k < 2 ? 1.0 : 0.8), (k - 2.5) * 0.14);
+            } else
+                for (int k = 0; k < 4; ++k) from_line(c, l, s, 0.006 * k, held, set[k], amp, (k - 1.5) * 0.15);
+            continue;
+        }
+        const int k = x >= '0' && x <= '7' ? x - '0' : x >= 'A' && x <= 'H' ? x - 'A' : x >= 'a' && x <= 'h' ? x - 'a' : -1;
+        if (k < 0 || !set[k]) return 0;
+        from_line(c, l, s, 0.0, held, set[k], x >= 'a' ? 0.52 : x >= 'A' ? 1.0 : 0.76, l->notes == N_LOW ? 0.0 : (k - 3) * 0.06);
+    }
+    return n;
+}
+
+static int play_tune(canvas *c, const rg_line *l, int steps, int bar) {
+    static const int white[7] = {9, 11, 0, 2, 4, 5, 7}; // a to g
+    int at = 0, length = 0, bars = 0;
+    for (const char *s = l->at; *s;) {
+        int midi[4], count = 0;
+        if (*s == ' ') { ++s; continue; }
+        if (*s == '|') {
+            if (at != ++bars * bar) return 0;
+            ++s;
+            continue;
+        }
+        if (*s == '-') ++s;
+        else
+            do {
+                if (*s == '+') ++s;
+                if (count == 4 || s[0] < 'a' || s[0] > 'g' || s[1] < '0' || s[1] > '9') return 0;
+                midi[count++] = (s[1] - '0' + 1) * 12 + white[s[0] - 'a'];
+                s += 2;
+            } while (*s == '+');
+        if (*s == ':')
+            for (length = 0, ++s; *s >= '0' && *s <= '9'; ++s) length = length * 10 + *s - '0';
+        double amp = length > 4 ? 0.88 : 0.76;
+        if (*s == '!') { amp = 1.0; ++s; }
+        else if (*s == ',') { amp = 0.52; ++s; }
+        if (length < 1 || at + length > steps || (*s && *s != ' ')) return 0;
+        for (int k = 0; k < count; ++k) from_line(c, l, at, 0.004 * k, length, midi[k], amp, count > 1 ? (k - 1) * 0.2 : 0.0);
+        at += length;
+    }
+    return at == steps;
+}
+
+static int from_book(canvas *c, const rg_page *page) {
+    const int bar = (int)page->info.beats * 4, steps = (int)page->info.bars * bar;
+    for (int i = 0; i < 6 && page->lines[i].at; ++i) {
+        const rg_line *l = &page->lines[i];
+        if (!(l->who == KIT_DRUMS ? play_drum(c, l, steps) : l->notes ? play_figure(c, l, steps, bar) : play_tune(c, l, steps, bar))) return 0;
+    }
+    return page->echo > 0.0f ? echo(c, page->info.beats == 3 ? 4.0 : 6.0, 0.2, page->echo) : 1;
+}
+
 // --- The riffs -------------------------------------------------------------
 static const int k_chords[4][4] = {
     {57, 60, 64, 67}, // Am7
@@ -173,6 +293,7 @@ static const int k_strings[4][6] = {
     {0, 45, 52, 57, 60, 64}, {41, 48, 53, 57, 60, 64}, {0, 48, 52, 55, 60, 64}, {43, 0, 50, 57, 62, 67}};
 
 static int write_riff(canvas *c, int32_t riff) {
+    if (riff > RG_IN_CODE && riff <= RG_RIFFS) return from_book(c, &rg_book[riff - RG_IN_CODE - 1]);
     switch (riff) {
     case 1: { // Back Room Beat: a plain, friendly backbeat
         static const int kicks[] = {0, 7, 10, 16, 26};
@@ -1367,7 +1488,35 @@ int rg_render_riff(int32_t riff, const rg_kit *kit, double sample_rate, double s
         .52f, .59f, .60f, .55f, .71f, .72f, .70f, .68f, .72f, .68f, // from 91
         .67f, .68f, .72f, .45f, .49f, .46f, .48f, .41f, .32f, .20f, // from 101
         .48f, .26f, .31f, .47f, .40f, .38f, .37f, .27f, .67f, .25f, // from 111
-        .47f, .26f}; // from 121
+        .47f, .26f, // from 121, and then the book
+        .49f, .51f, .50f, .54f, .52f, .72f, .64f, .55f, .57f, .54f, // from 123
+        .72f, .72f, .51f, .57f, .39f, .55f, .64f, .40f, .59f, .40f, // from 133
+        .56f, .45f, .42f, .41f, .62f, .51f, .46f, .51f, .57f, .47f, // from 143
+        .44f, .51f, .45f, .42f, .40f, .58f, .52f, .45f, .39f, .63f, // from 153
+        .50f, .40f, .40f, .56f, .39f, .49f, .34f, .38f, .37f, .33f, // from 163
+        .52f, .38f, .39f, .36f, .47f, .34f, .37f, .30f, .35f, .35f, // from 173
+        .44f, .29f, .25f, .25f, .34f, .24f, .23f, .22f, .29f, .25f, // from 183
+        .48f, .33f, .40f, .31f, .36f, .39f, .25f, .22f, .23f, .34f, // from 193
+        .40f, .37f, .52f, .47f, .37f, .46f, .35f, .40f, .43f, .32f, // from 203
+        .35f, .28f, .30f, .24f, .29f, .63f, .54f, .43f, .36f, .40f, // from 213
+        .29f, .26f, .42f, .43f, .41f, .29f, .24f, .66f, .43f, .38f, // from 223
+        .21f, .32f, .62f, .38f, .23f, .64f, .72f, .65f, .72f, .40f, // from 233
+        .72f, .49f, .72f, .67f, .72f, .72f, .59f, .72f, .72f, .72f, // from 243
+        .56f, .72f, .72f, .72f, .58f, .72f, .59f, .72f, .72f, .72f, // from 253
+        .72f, .60f, .64f, .72f, .72f, .72f, .71f, .72f, .56f, .72f, // from 263
+        .49f, .72f, .45f, .35f, .39f, .22f, .24f, .31f, .25f, .27f, // from 273
+        .28f, .28f, .59f, .59f, .44f, .41f, .48f, .51f, .41f, .58f, // from 283
+        .36f, .44f, .55f, .45f, .33f, .25f, .35f, .39f, .67f, .36f, // from 293
+        .27f, .32f, .24f, .55f, .39f, .59f, .35f, .41f, .27f, .25f, // from 303
+        .27f, .34f, .30f, .23f, .20f, .35f, .20f, .34f, .23f, .21f, // from 313
+        .37f, .32f, .28f, .28f, .26f, .28f, .41f, .25f, .31f, .40f, // from 323
+        .24f, .26f, .40f, .31f, .30f, .28f, .25f, .20f, .36f, .29f, // from 333
+        .27f, .24f, .29f, .26f, .43f, .70f, .72f, .72f, .72f, .72f, // from 343
+        .58f, .67f, .48f, .72f, .72f, .46f, .44f, .47f, .47f, .39f, // from 353
+        .38f, .53f, .55f, .40f, .48f, .55f, .62f, .72f, .72f, .64f, // from 363
+        .61f, .72f, .51f, .40f, .56f, .68f, .57f, .72f, .72f, .55f, // from 373
+        .59f, .72f, // from 383
+    };
     canvas c = {.lr = lr, .body = body, .total = total, .step = step_frames, .sr = sample_rate,
                 .rng = 0x9E3779B9u * (uint32_t)riff, .kit = kit};
     if (!write_riff(&c, riff) || c.missing || (early && !rg_early_add(early, lr, total))) return 0;

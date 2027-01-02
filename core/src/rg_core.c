@@ -1,3 +1,4 @@
+#include "rg_book.h"
 #include "rg_core.h"
 
 #include <math.h>
@@ -119,7 +120,7 @@ struct rg_engine {
     float band[3];
 };
 
-static const rg_riff_info k_riffs[RG_RIFFS + 1] = {
+static const rg_riff_info k_riffs[RG_IN_CODE + 1] = {
     {"", RG_DRUMS, 0, 0},
     {"Back Room Beat", RG_DRUMS, 2, 4}, {"Dusty Kit", RG_DRUMS, 2, 4},      {"Ride Home", RG_DRUMS, 2, 4},
     {"Hand Drums", RG_PERCUSSION, 2, 4},     {"Porch Stomp", RG_DRUMS, 2, 4},
@@ -219,7 +220,8 @@ static const rg_riff_info k_riffs[RG_RIFFS + 1] = {
 };
 
 const rg_riff_info *rg_get_riff(int32_t riff) {
-    return (riff >= 1 && riff <= RG_RIFFS) ? &k_riffs[riff] : NULL;
+    if (riff < 1 || riff > RG_RIFFS) return NULL;
+    return riff <= RG_IN_CODE ? &k_riffs[riff] : &rg_book[riff - RG_IN_CODE - 1].info;
 }
 
 uint32_t rg_riff_bars(int32_t riff) {
@@ -393,7 +395,7 @@ rg_engine *rg_create(double sample_rate, uint32_t beats, const void *kit_data, s
     const rg_kit kit = {kit_data, kit_bytes};
     if ((beats != 3u && beats != 4u) || !rg_kit_valid(&kit)) return NULL;
     for (int32_t r = 1; r <= RG_RIFFS; ++r)
-        if (k_riffs[r].beats == beats && !rg_riff_has_notes(r, &kit)) return NULL;
+        if (rg_get_riff(r)->beats == beats && !rg_riff_has_notes(r, &kit)) return NULL;
     rg_engine *e = calloc(1, sizeof *e);
     if (!e) return NULL;
     e->sample_rate = sample_rate >= 8000.0 && sample_rate <= 384000.0 ? sample_rate : 48000.0;

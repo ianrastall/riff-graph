@@ -14,13 +14,14 @@ signal dropped(at: Vector2)
 
 const LABEL := 34.0 ## height of the row of family names
 const GAP := 8.0
-const COLUMNS := 5
+const COLUMNS := 6
+const SOUND_COLUMNS := 5 ## wider tiles, for one more button
 const TILE := 32.0
 const ROW := TILE + 4.0
-const SQUARES := 32.0 ## room at the right end of a tile for the squares that count its bars
+const SQUARES := 33.0 ## room at the right end of a tile for the squares that count its bars
 const BAR := 20.0 ## strip for the scroll bar, right of the tiles
 const FADE := 14.0
-const SPEED := Vector2(24.0, 20.0) ## size of the buttons for half and double time
+const SPEED := Vector2(22.0, 20.0) ## size of the buttons for half and double time
 const ADJUST := Vector2(50.0, 20.0)
 
 var riffs: Array = []
@@ -63,7 +64,7 @@ func arrange() -> void:
 	for id in range(1, riffs.size() + 1):
 		var f: int = riffs[id - 1].family
 		if f >= 0:
-			_places[id] = Vector2i(_counts[f] % COLUMNS, _counts[f] / COLUMNS)
+			_places[id] = Vector2i(_counts[f] % _columns(f), _counts[f] / _columns(f))
 			_counts[f] += 1
 		else:
 			_speed.erase(id)
@@ -71,6 +72,15 @@ func arrange() -> void:
 	_scroll_to(_goal, true)
 	if not _carrying and _mouse.x >= 0.0:
 		_set_hover(riff_at(_mouse))
+
+
+func _columns(which: int) -> int:
+	return SOUND_COLUMNS if which == Style.MY_SOUNDS else COLUMNS
+
+
+## Rows of tiles in a family.
+func _rows(which: int) -> int:
+	return ceili(float(_counts[which]) / _columns(which))
 
 
 ## This riff at the speed it is set to.
@@ -108,18 +118,18 @@ func family_rect(which: int) -> Rect2:
 
 ## Where a riff lies while its family is shown.
 func tile_rect(riff: int) -> Rect2:
-	return _place_rect(_places[Song.plain(riff)])
+	return _place_rect(_places[Song.plain(riff)], _columns(riffs[Song.plain(riff) - 1].family))
 
 
-func _place_rect(place: Vector2i) -> Rect2:
-	var w := (size.x - BAR - GAP * (COLUMNS - 1)) / COLUMNS
+func _place_rect(place: Vector2i, columns: int) -> Rect2:
+	var w := (size.x - BAR - GAP * (columns - 1)) / columns
 	return Rect2(place.x * (w + GAP), LABEL + place.y * ROW - _scroll, w, TILE)
 
 
 ## The tile for adding a sound, after the last one.
 func add_rect() -> Rect2:
 	var n := _counts[Style.MY_SOUNDS] - 1
-	return _place_rect(Vector2i(n % COLUMNS, n / COLUMNS))
+	return _place_rect(Vector2i(n % SOUND_COLUMNS, n / SOUND_COLUMNS), SOUND_COLUMNS)
 
 
 func _is_on_add(at: Vector2) -> bool:
@@ -179,7 +189,7 @@ func reveal(riff: int) -> void:
 
 ## The height at which every family can be seen without scrolling.
 func full_height() -> float:
-	return LABEL + ceilf(float(_counts.max()) / COLUMNS) * ROW
+	return LABEL + range(_counts.size()).map(_rows).max() * ROW
 
 
 func _view() -> float:
@@ -187,7 +197,7 @@ func _view() -> float:
 
 
 func _scroll_range() -> float:
-	return maxf(0.0, ceilf(float(_counts[family]) / COLUMNS) * ROW - (ROW - TILE) - _view())
+	return maxf(0.0, _rows(family) * ROW - (ROW - TILE) - _view())
 
 
 func _scroll_to(to: float, at_once := false) -> void:
@@ -316,7 +326,6 @@ func _draw() -> void:
 		Style.panel(self, r, fill, Style.INK if held else color * Color(1, 1, 1, 0.35), 2 if held else 1)
 		if goes.y:
 			Style.panel(self, Rect2(r.position + Vector2(5.0, 7.0), Vector2(4.0, r.size.y - 14.0)), Style.MATCH_COLORS[goes.x], Color.TRANSPARENT, 0, 2)
-		Style.fitted(self, r.position + Vector2(15.0, r.size.y * 0.5 + 5.0), info.name, 15, Color(Style.INK, 0.5) if goes.x == 0 and not lit else Style.INK, 78.0 if family == Style.MY_SOUNDS else 102.0)
 		# One square per bar says how long the riff is, in the grid's own units.
 		var bars: int = {Song.HALF_TIME: info.bars * 2, Song.DOUBLE_TIME: info.bars / 2}.get(Song.speed_of(riff), info.bars)
 		for b in bars:
@@ -337,9 +346,11 @@ func _draw() -> void:
 			var button := adjust_rect(id)
 			Style.panel(self, button, Style.PAPER.lerp(color, 0.12), Style.INK if lit and _over == "adjust" else color * Color(1, 1, 1, 0.5), 1, 4)
 			Style.text(self, button.position + Vector2(6.0, 14.0), "Adjust", 13, Style.INK_DIM)
-		var wave := Rect2(r.position + Vector2(122.0, 4.0), Vector2(r.size.x - 122.0 - right, r.size.y - 8.0))
-		if wave.size.x > 20.0:
-			Style.shape(self, wave, shapes[id], color * Color(1, 1, 1, 0.95 if lit else 0.55))
+		# The shape lies behind the name, as it does in the grid.
+		var wave := Rect2(r.position + Vector2(13.0, 4.0), Vector2(r.size.x - 13.0 - right, r.size.y - 8.0))
+		Style.shape(self, wave, shapes[id], color * Color(1, 1, 1, 0.55 if lit else 0.3))
+		Style.fitted(self, r.position + Vector2(15.0, r.size.y * 0.5 + 5.0), info.name, 15, Color(Style.INK, 0.5) if goes.x == 0 and not lit else Style.INK, r.size.x - 15.0 - right)
+
 
 	if family == Style.MY_SOUNDS:
 		var r := add_rect()

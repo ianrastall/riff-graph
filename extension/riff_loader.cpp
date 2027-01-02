@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
+
+#include <windows.h>
 
 Studied study(const rg_engine *engine, int32_t riff) {
     Studied s;
@@ -66,6 +69,7 @@ std::vector<Studied> RiffLoader::take() {
 }
 
 void RiffLoader::work() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); // never at the cost of what is being heard
     std::unique_lock lock(mutex_);
     for (;;) {
         wake_.wait(lock, [this] { return stop_ || !loads_.empty() || !studies_.empty(); });

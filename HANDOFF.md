@@ -1,6 +1,6 @@
-# Riff Graph 0.1.1 – handoff
+# Riff Graph 0.2.0 – handoff
 
-1 January 2027. Game, sound engine, song files, installer; 0.1.1 adds recovery of unsaved work. Published at <https://github.com/ianrastall/riff-graph>.
+1 January 2027. Game, sound engine, song files, installer; 0.1.1 adds recovery of unsaved work. 0.2.0 adds 16 riffs (33 to 48) on recordings not used before. Published at <https://github.com/ianrastall/riff-graph>.
 
 ## How it fits together
 
@@ -34,7 +34,7 @@ The shell is Godot with GDScript, not Qt with C++ and MVVM. It is a game that dr
 - `tests\play.ps1` – the whole game with simulated mouse and keys: 71 checks, passed at 1280 × 720 and with `-Resolution 1700x1000`.
 - `installer\test.ps1` – a trial installer with its own name, identity and file type: 20 of 20.
 
-The last two use real windows on a desktop of their own, so nothing appears on the screen.
+The last two use real windows on a desktop of their own, so nothing appears on the screen. The play test measures sound and timing as they happen: run it with nothing heavy beside it, or those checks can fail.
 
 ## Known gaps
 

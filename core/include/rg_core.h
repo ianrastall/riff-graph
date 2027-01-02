@@ -14,7 +14,7 @@ extern "C" {
 
 #define RG_TRACKS 4
 #define RG_BARS 16
-#define RG_RIFFS 32 // riff ids are 1..RG_RIFFS; 0 means "nothing"
+#define RG_RIFFS 48 // riff ids are 1..RG_RIFFS; 0 means "nothing"
 #define RG_STEPS_PER_BAR 16
 #define RG_BPM 108.0
 

@@ -4,7 +4,7 @@ A calm little music toy for Windows: snap riffs onto graph paper and everything 
 
 ![A song in Riff Graph](docs/riff-graph.png)
 
-Inspired by the block grid of *MTV Music Generator* (PS1, 1999). There are 32 riffs, all written for this project and played on public-domain recordings of real instruments: nothing is synthesised. See [the sources](assets/samples/SOURCES.md).
+Inspired by the block grid of *MTV Music Generator* (PS1, 1999). There are 48 riffs, all written for this project and played on public-domain recordings of real instruments: nothing is synthesised. See [the sources](assets/samples/SOURCES.md).
 
 ## Install
 

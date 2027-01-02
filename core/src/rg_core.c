@@ -100,6 +100,14 @@ static const rg_riff_info k_riffs[RG_RIFFS + 1] = {
     {"Night Bus", RG_BASS, 4},       {"Stepping Stones", RG_BASS, 4}, {"Barn Door", RG_BASS, 4},
     {"Rocking Chair", RG_CHORDS, 4}, {"Back Step", RG_CHORDS, 4},     {"Slow Carousel", RG_CHORDS, 4},
     {"Paper Boats", RG_LEAD, 4},     {"Hopscotch", RG_LEAD, 4},       {"Neighbours", RG_LEAD, 4},
+    {"Corner Band", RG_DRUMS, 2},    {"Clock Shop", RG_DRUMS, 2},     {"Night Market", RG_DRUMS, 2},
+    {"Bead Curtain", RG_DRUMS, 2},
+    {"Old Cardigan", RG_BASS, 4},    {"Milk Round", RG_BASS, 4},      {"Left Hand", RG_BASS, 4},
+    {"Cellar Door", RG_BASS, 4},
+    {"Harp Stairs", RG_CHORDS, 4},   {"Small Chapel", RG_CHORDS, 4},  {"Long Road", RG_CHORDS, 4},
+    {"Tin Roof", RG_CHORDS, 4},
+    {"Platform Two", RG_LEAD, 4},    {"Shop Window", RG_LEAD, 4},     {"Dry Season", RG_LEAD, 4},
+    {"Garden Wall", RG_LEAD, 4},
 };
 
 const rg_riff_info *rg_get_riff(int32_t riff) {

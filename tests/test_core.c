@@ -307,7 +307,7 @@ static void test_randomly_damaged_kits(void) {
         const rg_kit kit = {bad, g_kit_bytes};
         if (rg_kit_valid(&kit)) {
             ++accepted;
-            for (int what = 0; what < 9 * 128; what += 1 + round % 7) {
+            for (int what = 0; what < (KIT_BALAFON + 1) * 128; what += 1 + round % 7) {
                 rg_kit_note n;
                 if (!(what < 128 ? rg_kit_drum_hit(&kit, (rg_kit_drum)what, &n) : rg_kit_nearest(&kit, (rg_kit_instrument)(what / 128), what % 128, &n))) continue;
                 sound &= n.frames > 0 && n.pcm >= bad && n.pcm + (size_t)n.frames * 2u <= bad + g_kit_bytes &&

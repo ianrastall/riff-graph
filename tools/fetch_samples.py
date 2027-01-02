@@ -18,6 +18,7 @@ STEEL = {"LowE": ["F2", "G2"], "A": ["A2", "C3"], "D": ["D3", "E3", "F3"], "G": 
          "B": ["C4", "D4"], "HighE": ["E4", "G4"]}
 GUITAR_LOW = {"D": ["F3", "G3"], "G": ["A3", "C4"]}
 GUITAR_HIGH = ["G4", "A4", "C5", "D5", "E5", "G5"]
+PIANO_LOW = ["F1", "G1", "A1", "C2", "D2", "E2", "G2", "A2", "C3"]
 PIANO = ["F3", "G3", "A3", "C4", "D4", "E4", "G4", "A4", "C5", "D5", "E5", "G5", "A5", "C6"]
 
 KICKS = ["snoff_vl2_rr1", "snoff_vl3_rr1"]
@@ -26,13 +27,29 @@ OVERHEAD = {"hh": ["closed_vl2_rr1", "closed_vl2_rr2", "closed_vl3_rr1", "closed
             "ride": ["ride_vl2_rr1", "ride_vl2_rr2", "bell_vl2_rr2"], "htom": ["center_vl9"], "ltom": ["center_vl9"]}
 HANDS = ["shaker/LShaker_Shake1D_rr1", "shaker/LShaker_Shake1D_rr2", "shaker/LShaker_Shake1U_rr1", "shaker/LShaker_Shake1U_rr2",
          "tambourine/Tamb1_Shake_rr1", "tambourine/Tamb1_Shake_rr2",
+         "claves/Claves1_Hit_v2_rr1", "claves/Claves1_Hit_v2_rr2", "cowbell/Cowbell1_Normal_v2_rr1", "cowbell/Cowbell1_Normal_v2_rr2",
+         "guiro/Guiro_Fast_rr1", "guiro/Guiro_Med_rr1", "cabasa/Cabasa1_Rub_v1_rr1", "cabasa/Cabasa1_Rub_v1_rr2", "cabasa/Cabasa1_Rub_v2_rr1",
+         "agogo/Agogo_High_v2_rr1", "agogo/Agogo_High_v2_rr2", "agogo/Agogo_Low_v2_rr1",
+         "triangle/Triangle1_HitM_v1_rr1", "triangle/Triangle1_HitM_v1_rr2", "triangle/Triangle1_Hit_v1_rr1",
          "conga/Conga_22_HitN_51_100_rr1", "conga/Conga_22_HitN_51_100_rr2", "conga/Conga_17_HitHM1_1_70_rr1",
          "tumba/Tumba_24_HitN_71_100_rr1", "bongoh/BongoH_Hit1_v2_rr1", "bongoh/BongoH_Hit1_v2_rr2", "bongol/BongoL_Hit1_v2_rr1"]
+HANDS = [f"{n}_Overhead" for n in HANDS] + ["woodblock/woodblock_hi_vl3_rr1", "woodblock/woodblock_hi_vl3_rr2",
+         "woodblock/woodblock_lo_vl3_rr1", "woodblock/woodblock_lo_vl3_rr2", "timbales/timb13_vl2_rr1", "timbales/timb13_vl2_rr2", "timbales/timb14_vl2_rr1"]
 STRUCK = "Idiophones/Struck Idiophones"
 MALLETS = [f"{STRUCK}/Marimba/Marimba_hit_Outrigger_{n}_med_01.wav" for n in ("C2", "G2", "B2", "F3", "C4", "G4", "B4", "F5", "C6")]
 MALLETS += [f"{STRUCK}/Vibraphone/Soft Mallets/Vibes_soft_{n}_v2_rr1_Main.wav" for n in ("C3", "E3", "G3", "B3", "D4", "F4", "A4", "C5", "E5")]
 CLAPS = [f"{STRUCK}/Claps/Clap_rr{n}.wav" for n in (1, 2)]
 CLAPS += [f"{STRUCK}/Cajon/Cajon_{n}_rr1.wav" for n in ("hit1_f", "hit2_f", "hit3_mp")]
+
+CLAPS += [f"Membranophones/Struck Membranophones/{n}.wav" for n in ("Darbuka/Darbuka_1_hit_vl2_rr1", "Darbuka/Darbuka_2_hit_vl2_rr1",
+          "Darbuka/Darbuka_3_hit_vl2_rr1", "Frame Drum/HDrumL_Hit_v2_rr1_Sum", "Frame Drum/HDrumS_Hit_v2_rr1_Sum", "Frame Drum/HDrumS_HitMuted_v2_rr1_Sum")]
+TUNED = [f"Chordophones/Composite Chordophones/Concert Harp/KSHarp_{n}_mf1.wav" for n in ("G3", "B3", "D4", "F4", "A4", "C5", "E5", "G5", "B5")]
+TUNED += [f"Idiophones/Plucked Idiophones/Nyunga Nyunga, Mozambique, Low F/Mbira2_Normal_MainSpirit_{n}_vl3_rr{r}.wav" for n, r in (
+          ("F2_k11", 2), ("A2_k9", 2), ("C3_k15", 3), ("E3_k7", 2), ("G3_k3", 2), ("A3_k1", 2), ("C4_k6", 2), ("D4_k4", 2), ("E4_k2", 2))]
+TUNED += [f"Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C/Sustains/Vib/Hohner-Special20_Vib_{n}.wav" for n in ("C3", "E3", "G3", "C4", "E4", "G4", "C5")]
+TUNED += [f"Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_{n}_rr1.wav" for n in ("F#2", "A#2", "D3", "F#3", "A#3")]
+TUNED += [f"{STRUCK}/Glockenspiel/glock_soft_{n}_01.wav" for n in ("G4", "G5", "C6")] + [f"{STRUCK}/Glockenspiel/glock_soft_C5_02.wav"]
+TUNED += [f"{STRUCK}/Balafon/Traditional Mallet/EthnicXylo_tradM_{n}_vl2_rr1_Mid.wav" for n in ("C#3", "F3", "C4", "F4", "C5")]
 
 
 def get(repo, path):
@@ -73,17 +90,18 @@ def fetch(job):
 
 
 if __name__ == "__main__":
-    jobs = meta("meta-electric-bass", [f"INSBassElectric_String{s}_{how}_{n}_01.ogg" for how in ("Finger", "Pick")
+    jobs = meta("meta-electric-bass", [f"INSBassElectric_String{s}_{how}_{n}_01.ogg" for how in ("Finger", "Pick", "Vintage")
                                          for s, ns in BASS.items() for n in ns])
     jobs += meta("meta-nylon-guitar", [f"INSGuitarNylon_String{s}_Vel01Finger_{n}_01.ogg" for s, ns in GUITAR_LOW.items() for n in ns]
                  + [f"INSGuitarNylon_StringHighE_Vel02Pick_{n}_01.ogg" for n in GUITAR_HIGH])
     jobs += meta("meta-steel-guitar", [f"INSGuitarSteel_String{s}_Vel02_{n}_01.ogg" for s, ns in STEEL.items() for n in ns])
-    jobs += meta("meta-piano", [f"INSPiano_Vel{v}_{n}_01.ogg" for v in ("02", "03") for n in PIANO])
+    jobs += meta("meta-piano", [f"INSPiano_Vel{v}_{n}_01.ogg" for v in ("02", "03") for n in PIANO]
+                 + [f"INSPiano_Vel03_{n}_01.ogg" for n in PIANO_LOW])
     drums = [f"Samples/{mic}/kick/{mic}_kick_{n}.flac" for mic in ("kickmic", "oh") for n in KICKS]
     drums += [f"Samples/{mic}/snare/{mic}_snare_{n}.flac" for mic in ("snaremic", "oh") for n in SNARES]
     drums += [f"Samples/oh/{d}/oh_{d}_{n}.flac" for d, ns in OVERHEAD.items() for n in ns]
-    drums += [f"Samples/perc/oh/{n}_Overhead.wav" for n in HANDS]
-    jobs += from_tree(KIT, drums) + from_tree(VCSL, MALLETS + CLAPS)
+    drums += [f"Samples/perc/oh/{n}.wav" for n in HANDS]
+    jobs += from_tree(KIT, drums) + from_tree(VCSL, MALLETS + CLAPS + TUNED)
     with ThreadPoolExecutor(8) as pool:
         done = list(pool.map(fetch, jobs))
     for repo in sorted({r for r, _ in done}):

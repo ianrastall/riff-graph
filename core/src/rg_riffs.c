@@ -519,6 +519,186 @@ static int write_riff(canvas *c, int32_t riff) {
         }
         return echo(c, 6.0, 0.25, 0.10) && reverb(c, 1.3, 0.22);
     }
+    case 33: { // Corner Band: timbales, cowbell, guiro and claves
+        static const int clave[] = {0, 3, 6, 10, 12}, high[] = {6, 14, 22, 27, 28, 30}, low[] = {10, 26, 31};
+        for (int i = 0; i < 10; ++i) either(c, HIT_CLAVES, i / 5 * 16 + clave[i % 5], 0.26, -0.45);
+        for (int s = 0; s < 32; s += 4) either(c, HIT_COWBELL, s, (s & 7) ? 0.15 : 0.24, 0.4);
+        for (int s = 0; s < 32; s += 8) {
+            hit_for(c, HIT_GUIRO_LONG, s, 3.0, 0.16, -0.2);
+            hit(c, HIT_GUIRO_SHORT, s + 4, 0.14, -0.2);
+            hit(c, HIT_GUIRO_SHORT, s + 6, 0.11, -0.2);
+        }
+        for (int i = 0; i < 6; ++i) either(c, HIT_TIMBALE_HIGH, high[i], i == 3 ? 0.34 : 0.50, 0.15);
+        for (int i = 0; i < 3; ++i) hit(c, HIT_TIMBALE_LOW, low[i], 0.55, -0.1);
+        for (int s = 0; s < 32; s += 16) hit(c, HIT_TUMBA, s + 7, 0.45, -0.3);
+        hit(c, HIT_KICK, 0, 0.7, 0.0);
+        hit(c, HIT_SOFT_KICK, 16, 0.7, 0.0);
+        return reverb(c, 0.7, 0.14);
+    }
+    case 34: { // Clock Shop: woodblocks tick and tock, a triangle strikes the hour
+        for (int s = 0; s < 32; s += 2) either(c, (s & 2) ? HIT_BLOCK_LOW : HIT_BLOCK_HIGH, s, (s & 7) ? 0.20 : 0.32, (s & 2) ? 0.35 : -0.35);
+        either(c, HIT_BLOCK_HIGH, 15, 0.16, -0.35);
+        either(c, HIT_BLOCK_LOW, 29, 0.16, 0.35);
+        either(c, HIT_BLOCK_HIGH, 31, 0.20, -0.35);
+        hit(c, HIT_TRIANGLE, 0, 0.14, 0.5);
+        for (int s = 6; s < 32; s += 8) either(c, HIT_TRIANGLE_SHUT, s, 0.13, 0.5);
+        static const int kicks[] = {0, 10, 16, 23, 26};
+        for (int i = 0; i < 5; ++i) hit(c, (kicks[i] & 15) ? HIT_SOFT_KICK : HIT_KICK, kicks[i], (kicks[i] & 15) ? 0.55 : 0.8, 0.0);
+        for (int s = 4; s < 32; s += 8) hit(c, HIT_CROSS_STICK, s, 0.45, 0.1);
+        return reverb(c, 0.9, 0.16);
+    }
+    case 35: { // Night Market: darbuka and frame drums
+        for (int b = 0; b < 32; b += 16) {
+            static const int tek[] = {2, 6, 12}, ka[] = {3, 5, 11, 14, 15};
+            hit(c, HIT_DARBUKA_DOUM, b, 0.85, 0.0);
+            hit(c, HIT_DARBUKA_DOUM, b + 8, 0.75, 0.0);
+            for (int i = 0; i < 3; ++i) hit(c, HIT_DARBUKA_TEK, b + tek[i], 0.42, 0.15);
+            for (int i = 0; i < 5; ++i) hit(c, HIT_DARBUKA_KA, b + ka[i], (ka[i] & 1) ? 0.15 : 0.24, 0.15);
+            hit(c, HIT_FRAME_LOW, b, 0.55, -0.3);
+            hit(c, HIT_FRAME_HIGH, b + 10, 0.38, -0.3);
+            hit(c, HIT_FRAME_SHUT, b + 4, 0.28, -0.3);
+        }
+        hit(c, HIT_FRAME_HIGH, 30, 0.34, -0.3);
+        for (int s = 2; s < 32; s += 4) either(c, HIT_TAMBOURINE, s, 0.13, 0.45);
+        return reverb(c, 0.9, 0.16);
+    }
+    case 36: { // Bead Curtain: cabasa and agogo bells over a soft kit
+        static const int kicks[] = {0, 7, 10, 16, 23, 26}, bells[] = {0, 3, 6, 8, 11, 14, 16, 19, 22, 24, 27, 28};
+        static const int low_bell[] = {0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0};
+        for (int i = 0; i < 6; ++i) hit(c, (kicks[i] & 15) ? HIT_SOFT_KICK : HIT_KICK, kicks[i], (kicks[i] & 15) ? 0.65 : 0.95, 0.0);
+        for (int i = 0; i < 12; ++i) {
+            if (low_bell[i]) hit(c, HIT_AGOGO_LOW, bells[i], 0.13, 0.4);
+            else either(c, HIT_AGOGO_HIGH, bells[i], 0.11, 0.4);
+        }
+        for (int s = 0; s < 32; ++s) {
+            if ((s & 7) == 4) hit(c, HIT_CABASA_ACCENT, s, 0.34, -0.3);
+            else if (!(s & 1) || (s & 7) == 7) either(c, HIT_CABASA, s, (s & 1) ? 0.11 : 0.19, -0.3);
+        }
+        for (int s = 4; s < 32; s += 8) hit(c, HIT_CROSS_STICK, s, 0.50, 0.1);
+        return reverb(c, 0.7, 0.14);
+    }
+    case 37: { // Old Cardigan: electric bass with the tone rolled off, in no hurry
+        static const int line[4][5] = {{33, 33, 40, 43, 45}, {29, 29, 36, 41, 36}, {36, 36, 43, 40, 38}, {31, 31, 38, 43, 31}};
+        static const struct { int step; double steps, amp; } beat[] = {{0, 3.2, 1.0}, {4, 1.4, .7}, {6, 3.4, .9}, {12, 1.6, .78}, {14, 1.7, .74}};
+        for (int i = 0; i < 20; ++i)
+            recorded(c, KIT_VINTAGE_BASS, i / 5 * 16 + beat[i % 5].step, 0.0, beat[i % 5].steps, line[i / 5][i % 5], beat[i % 5].amp, 0.07, 0.0);
+        return 1;
+    }
+    case 38: { // Milk Round: the same mellow bass, out early and bouncing along
+        static const int line[4][8] = {{33, 45, 40, 45, 33, 45, 43, 40}, {29, 41, 36, 41, 29, 41, 36, 33},
+                                       {36, 43, 40, 43, 36, 43, 40, 38}, {31, 43, 38, 43, 31, 43, 38, 36}};
+        for (int i = 0; i < 32; ++i)
+            recorded(c, KIT_VINTAGE_BASS, i * 2, 0.0, (i & 1) ? 1.0 : 1.7, line[i / 8][i % 8], (i & 3) == 0 ? 1.0 : (i & 1) ? 0.66 : 0.82, 0.045, 0.0);
+        return 1;
+    }
+    case 39: { // Left Hand: low upright piano, rolling up and back
+        static const int line[4][6] = {{33, 40, 45, 48, 45, 40}, {29, 36, 41, 45, 41, 36}, {36, 43, 48, 52, 48, 43}, {31, 38, 43, 50, 43, 38}};
+        static const int when[6] = {0, 2, 4, 8, 12, 14};
+        for (int i = 0; i < 24; ++i) {
+            const int k = i % 6;
+            recorded(c, KIT_PIANO_FIRM, i / 6 * 16 + when[k], 0.0, k == 0 ? 7.5 : k == 3 ? 4.2 : 2.3, line[i / 6][k], k == 0 ? 1.0 : k == 3 ? 0.72 : 0.6, 0.12, 0.0);
+        }
+        return reverb(c, 0.7, 0.08);
+    }
+    case 40: { // Cellar Door: slow piano octaves
+        static const int root[4] = {33, 29, 36, 31}, last[4] = {40, 36, 40, 38};
+        for (int b = 0; b < 4; ++b) {
+            static const struct { int step; double steps, amp; } beat[] = {{0, 5.6, 1.0}, {6, 1.5, .62}, {8, 5.6, .84}};
+            for (int i = 0; i < 3; ++i) {
+                recorded(c, KIT_PIANO_FIRM, b * 16 + beat[i].step, 0.0, beat[i].steps, root[b], beat[i].amp, 0.14, -0.05);
+                recorded(c, KIT_PIANO_FIRM, b * 16 + beat[i].step, 0.006, beat[i].steps, root[b] + 12, 0.6 * beat[i].amp, 0.14, 0.05);
+            }
+            recorded(c, KIT_PIANO_FIRM, b * 16 + 14, 0.0, 1.7, last[b], 0.66, 0.12, 0.0);
+        }
+        return reverb(c, 0.9, 0.10);
+    }
+    case 41: { // Harp Stairs: a concert harp, up one side and down the other
+        static const int line[4][8] = {{57, 64, 69, 72, 76, 72, 69, 64}, {53, 60, 65, 69, 72, 69, 65, 60},
+                                       {60, 64, 67, 72, 76, 72, 67, 64}, {55, 62, 67, 69, 74, 69, 67, 62}};
+        for (int i = 0; i < 32; ++i) {
+            const int k = i % 8, midi = line[i / 8][k];
+            recorded(c, KIT_HARP, i * 2, 0.0, k ? 6.0 : 14.0, midi, k == 0 ? 1.0 : k == 4 ? 0.85 : 0.64, 0.5, (midi - 65) * 0.035);
+        }
+        return reverb(c, 1.8, 0.24);
+    }
+    case 42: { // Small Chapel: held chords on a little wooden-cased organ
+        static const int hold[4][3] = {{57, 60, 64}, {53, 57, 60}, {55, 60, 64}, {55, 57, 62}}, top[4][2] = {{69, 67}, {65, 69}, {67, 72}, {67, 69}};
+        for (int b = 0; b < 4; ++b) {
+            for (int k = 0; k < 3; ++k) recorded(c, KIT_ORGAN, b * 16, 0.0, 15.3, hold[b][k], 0.7, 0.10, (k - 1) * 0.35);
+            recorded(c, KIT_ORGAN, b * 16, 0.0, 9.4, top[b][0], 0.62, 0.09, 0.1);
+            recorded(c, KIT_ORGAN, b * 16 + 10, 0.0, 5.3, top[b][1], 0.62, 0.09, 0.1);
+        }
+        return reverb(c, 2.2, 0.26);
+    }
+    case 43: { // Long Road: steel-string guitar, thumb walking under the fingers
+        static const int thumb[4][4] = {{45, 52, 45, 52}, {41, 48, 41, 48}, {48, 43, 48, 43}, {43, 50, 43, 50}};
+        static const int finger[4][5] = {{64, 60, 57, 64, 60}, {65, 60, 57, 65, 60}, {64, 60, 55, 67, 64}, {62, 57, 55, 67, 62}};
+        static const int when[5] = {0, 3, 6, 10, 14};
+        for (int b = 0; b < 4; ++b) {
+            for (int i = 0; i < 4; ++i) recorded(c, KIT_STEEL_GUITAR, b * 16 + i * 4, 0.0, 3.8, thumb[b][i], (i & 1) ? 0.66 : 0.9, 0.06, -0.2);
+            for (int i = 0; i < 5; ++i) recorded(c, KIT_STEEL_GUITAR, b * 16 + when[i], 0.004, 4.5, finger[b][i], i ? 0.62 : 0.75, 0.10, 0.25);
+        }
+        return reverb(c, 1.0, 0.16);
+    }
+    case 44: { // Tin Roof: a thumb piano, two thumbs dropping notes like rain
+        static const int note_of[16] = {0, -1, 2, 1, -1, 3, 0, -1, 1, -1, 3, 2, -1, 1, 2, -1};
+        static const int set[4][4] = {{57, 64, 69, 72}, {53, 60, 69, 72}, {55, 64, 67, 76}, {55, 62, 67, 74}};
+        for (int s = 0; s < 64; ++s) {
+            const int k = note_of[s % 16];
+            if (k >= 0) recorded(c, KIT_THUMB_PIANO, s, 0.0, 6.0, set[s / 16][k], (s % 16) == 0 ? 1.0 : k == 0 ? 0.85 : 0.60 + 0.05 * (s % 3), 0.2, k < 2 ? -0.35 : 0.35);
+        }
+        return reverb(c, 1.0, 0.18);
+    }
+    case 45: { // Platform Two: a harmonica, waiting for the train
+        static const struct { int step; double steps; int midi, under; } n[] = {
+            {0, 3.6, 76, 0},  {4, 1.8, 74, 0},  {6, 1.8, 72, 0},  {8, 6.6, 69, 64},
+            {16, 3.6, 72, 0}, {20, 1.8, 74, 0}, {22, 1.8, 72, 0}, {24, 6.6, 69, 65},
+            {32, 3.6, 67, 0}, {36, 1.8, 72, 0}, {38, 1.8, 74, 0}, {40, 6.6, 76, 72},
+            {48, 3.6, 74, 0}, {52, 1.8, 76, 0}, {54, 1.8, 74, 0}, {56, 6.6, 67, 62}};
+        for (int i = 0; i < 16; ++i) {
+            recorded(c, KIT_HARMONICA, n[i].step, 0.0, n[i].steps, n[i].midi, n[i].steps > 2.0 ? 0.9 : 0.72, 0.07, 0.05);
+            if (n[i].under) recorded(c, KIT_HARMONICA, n[i].step, 0.03, n[i].steps, n[i].under, 0.45, 0.07, -0.1);
+        }
+        return echo(c, 6.0, 0.2, 0.10) && reverb(c, 1.6, 0.24);
+    }
+    case 46: { // Shop Window: a small bright tune on the glockenspiel
+        static const note n[] = {{0, 8, 76},  {2, 8, 79},  {4, 8, 84},  {8, 8, 79},  {12, 8, 76}, {14, 8, 79},
+                                 {16, 8, 81}, {18, 8, 84}, {20, 8, 88}, {24, 8, 84}, {28, 8, 81},
+                                 {32, 8, 79}, {34, 8, 84}, {36, 8, 88}, {40, 8, 91}, {44, 8, 88}, {46, 8, 84},
+                                 {48, 8, 86}, {50, 8, 79}, {52, 8, 86}, {56, 8, 81}, {60, 8, 79}};
+        for (int i = 0; i < 22; ++i)
+            recorded(c, KIT_GLOCKENSPIEL, n[i].step, 0.0, n[i].steps, n[i].midi, (n[i].step & 7) == 0 ? 0.9 : 0.68, 0.5, (n[i].midi - 83) * 0.05);
+        return reverb(c, 1.6, 0.22);
+    }
+    case 47: { // Dry Season: a balafon, buzzing and quick on its feet
+        static const note n[] = {
+            {0, 6, 69},  {2, 6, 72},  {3, 6, 76},  {6, 6, 74},  {8, 6, 72},  {10, 6, 69}, {11, 6, 72}, {14, 6, 67},
+            {16, 6, 69}, {18, 6, 72}, {19, 6, 76}, {22, 6, 79}, {24, 6, 76}, {27, 6, 74}, {28, 6, 72},
+            {32, 6, 72}, {34, 6, 76}, {35, 6, 79}, {38, 6, 76}, {40, 6, 79}, {42, 6, 76}, {43, 6, 74}, {46, 6, 72},
+            {48, 6, 74}, {50, 6, 74}, {51, 6, 79}, {54, 6, 74}, {56, 6, 69}, {59, 6, 74}, {62, 6, 67}};
+        for (int i = 0; i < 30; ++i) {
+            const int beat = (n[i].step & 7) == 0;
+            recorded(c, KIT_BALAFON, n[i].step, 0.0, n[i].steps, n[i].midi, beat ? 0.95 : 0.70, 0.12, (i & 1) ? 0.25 : -0.25);
+            if (beat) recorded(c, KIT_BALAFON, n[i].step, 0.006, n[i].steps, n[i].midi - 12 < 60 ? n[i].midi : n[i].midi - 12, 0.45, 0.12, -0.1);
+        }
+        return reverb(c, 0.9, 0.18);
+    }
+    case 48: { // Garden Wall: a harp tune, with one run up the strings
+        static const note tune[] = {{0, 3, 69},  {3, 3, 76},  {6, 5, 74},  {11, 1, 72}, {12, 5, 76},
+                                    {16, 3, 69}, {19, 3, 72}, {22, 5, 76},
+                                    {32, 6, 79}, {38, 4, 76}, {42, 2, 74}, {44, 4, 72},
+                                    {48, 3, 74}, {51, 3, 69}, {54, 5, 74}, {60, 2, 67}, {62, 2, 72}};
+        static const int low[4] = {57, 53, 60, 55}, run[8] = {60, 62, 64, 67, 69, 72, 74, 76};
+        for (int i = 0; i < 17; ++i)
+            recorded(c, KIT_HARP, tune[i].step, 0.0, tune[i].steps + 2.0, tune[i].midi, tune[i].steps >= 5 ? 0.95 : 0.78, 0.35, 0.15);
+        for (int i = 0; i < 8; ++i) // straight into the top note of the third bar
+            recorded(c, KIT_HARP, 28, i * 0.5 * c->step / c->sr, 4.0, run[i], 0.34 + 0.04 * i, 0.3, -0.3 + 0.07 * i);
+        for (int b = 0; b < 4; ++b) {
+            recorded(c, KIT_HARP, b * 16, 0.0, 9.0, low[b], 0.6, 0.4, -0.3);
+            recorded(c, KIT_HARP, b * 16 + 8, 0.0, 7.0, low[b] + (b == 1 ? 12 : 7), 0.42, 0.4, -0.3);
+        }
+        return echo(c, 6.0, 0.25, 0.10) && reverb(c, 1.8, 0.26);
+    }
     default:
         return 0;
     }
@@ -532,7 +712,9 @@ int rg_render_riff(int32_t riff, const rg_kit *kit, double sample_rate, uint32_t
         .48f, .48f, .48f, .37f, .56f,    // bass
         .52f, .48f, .34f, .30f, .24f,    // chords
         .45f, .60f, .29f, .29f, .48f,    // leads
-        .58f, .58f, .61f, .44f, .47f, .46f, .32f, .55f, .24f, .54f, .29f, .50f}; // 21 to 32, in order
+        .58f, .58f, .61f, .44f, .47f, .46f, .32f, .55f, .24f, .54f, .29f, .50f, // 21 to 32, in order
+        .53f, .62f, .66f, .55f, .42f, .42f, .46f, .47f,  // 33 to 40
+        .44f, .24f, .47f, .72f, .30f, .37f, .70f, .51f}; // 41 to 48
     canvas c = {.lr = lr, .body = body, .total = total, .step = step_frames, .sr = sample_rate,
                 .rng = 0x9E3779B9u * (uint32_t)riff, .pan = 2.0 /* no position yet */, .kit = kit};
     if (!write_riff(&c, riff) || c.missing) return 0;

@@ -76,12 +76,18 @@ func shot(name: String) -> void:
 
 
 func loudest(duration: float) -> float:
-	var top := -200.0
+	# Every sample counts: the bus meter, read once a frame, can miss a whole drum hit.
+	var capture := AudioEffectCapture.new()
+	capture.buffer_length = 1.0
+	AudioServer.add_bus_effect(0, capture)
+	var top := 0.0
 	var until := Time.get_ticks_msec() + int(duration * 1000.0)
 	while Time.get_ticks_msec() < until:
 		await process_frame
-		top = maxf(top, AudioServer.get_bus_peak_volume_left_db(0, 0))
-	return top
+		for sample in capture.get_buffer(capture.get_frames_available()):
+			top = maxf(top, absf(sample.x))
+	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
+	return maxf(-200.0, linear_to_db(top))
 
 
 func _initialize() -> void:
@@ -329,29 +335,30 @@ func _run() -> void:
 
 	# The tray holds more riffs than it shows.
 	var shelf := Rect2(0.0, Tray.LABEL, tray.size.x, tray.size.y - Tray.LABEL)
+	var last := tray.riffs.size()
 	var heard: Array[int] = []
 	var note_hover := func(riff: int) -> void: heard.append(riff)
 	tray.hovered.connect(note_hover)
-	check(not shelf.encloses(tray.tile_rect(32)), "the last riff starts out of view")
+	check(not shelf.encloses(tray.tile_rect(last)), "the last riff starts out of view")
 	await move(tile.call(4))
 	await shot("tray_top")
 	await wheel(10)
-	check(shelf.encloses(tray.tile_rect(32)) and is_equal_approx(tray.tile_rect(32).end.y, tray.size.y), "the wheel scrolls to the last riff and stops there")
+	check(shelf.encloses(tray.tile_rect(last)) and is_equal_approx(tray.tile_rect(last).end.y, tray.size.y), "the wheel scrolls to the last riff and stops there")
 	var under := tray.riff_at(_at - tray.global_position)
 	check(under > 4 and heard[-1] == under, "the riff that arrives under the mouse is the one heard")
 	check(tray.riff_at(Vector2(20.0, Tray.LABEL - 4.0)) == 0, "riffs hidden behind the family names cannot be picked")
 	await shot("tray_end")
-	for riff: int in [23, 26, 29, 32]:
+	for riff: int in [36, 40, 44, 48]:
 		await click(tile.call(riff))
 		check(main.brush == riff, "%s can be picked up" % tray.riffs[riff - 1].name)
-	await move(tile.call(28))
-	await button(tile.call(28), MOUSE_BUTTON_LEFT, true)
+	await move(tile.call(44))
+	await button(tile.call(44), MOUSE_BUTTON_LEFT, true)
 	await move(cell.call(2, 0), MOUSE_BUTTON_MASK_LEFT)
 	await button(cell.call(2, 0), MOUSE_BUTTON_LEFT, false)
-	check(song.block_at(2, 3) == Vector3i(2, 0, 28), "a riff can be dragged off the scrolled tray")
-	await move(tile.call(32))
+	check(song.block_at(2, 3) == Vector3i(2, 0, 44), "a riff can be dragged off the scrolled tray")
+	await move(tile.call(last))
 	await wheel(-10)
-	check(shelf.encloses(tray.tile_rect(1)) and not shelf.encloses(tray.tile_rect(32)), "scrolling back returns to the top")
+	check(shelf.encloses(tray.tile_rect(1)) and not shelf.encloses(tray.tile_rect(last)), "scrolling back returns to the top")
 	var bar := tray.global_position + Vector2(tray.size.x - 7.0, Tray.LABEL + 10.0)
 	await move(bar)
 	await button(bar, MOUSE_BUTTON_LEFT, true)
@@ -359,7 +366,7 @@ func _run() -> void:
 	var partway := -tray.tile_rect(1).position.y + Tray.LABEL
 	await move(bar + Vector2(0.0, 400.0), MOUSE_BUTTON_MASK_LEFT)
 	await button(bar + Vector2(0.0, 400.0), MOUSE_BUTTON_LEFT, false)
-	check(partway > 20.0 and shelf.encloses(tray.tile_rect(32)), "the scroll bar drags too")
+	check(partway > 20.0 and shelf.encloses(tray.tile_rect(last)), "the scroll bar drags too")
 	await key(KEY_ESCAPE)
 	await click(cell.call(0, 0)) # Dusty Kit, from the top row
 	await seconds(0.6)
@@ -384,7 +391,7 @@ func _run() -> void:
 	await key(KEY_SPACE)
 	await seconds(2.0)
 	await shot("large")
-	check(tray.tile_rect(32).end.y >= tray.size.y - 0.5 or tray.tile_rect(1).position.y == Tray.LABEL, "a taller window leaves no gap under the tray")
+	check(tray.tile_rect(last).end.y >= tray.size.y - 0.5 or tray.tile_rect(1).position.y == Tray.LABEL, "a taller window leaves no gap under the tray")
 	root.size = Vector2i(1100, 800)
 	await frames(6)
 	await shot("narrow")

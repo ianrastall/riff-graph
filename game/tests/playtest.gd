@@ -76,12 +76,18 @@ func shot(name: String) -> void:
 
 
 func loudest(duration: float) -> float:
-	var top := -200.0
+	# Every sample counts: the bus meter, read once a frame, can miss a whole drum hit.
+	var capture := AudioEffectCapture.new()
+	capture.buffer_length = 1.0
+	AudioServer.add_bus_effect(0, capture)
+	var top := 0.0
 	var until := Time.get_ticks_msec() + int(duration * 1000.0)
 	while Time.get_ticks_msec() < until:
 		await process_frame
-		top = maxf(top, AudioServer.get_bus_peak_volume_left_db(0, 0))
-	return top
+		for sample in capture.get_buffer(capture.get_frames_available()):
+			top = maxf(top, absf(sample.x))
+	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
+	return maxf(-200.0, linear_to_db(top))
 
 
 func _initialize() -> void:

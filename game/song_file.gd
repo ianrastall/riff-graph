@@ -3,9 +3,10 @@ class_name SongFile
 ## A file is checked completely before any of it is used.
 
 const EXTENSION := "riffgraph"
-const VERSION := 3 ## 3: with sounds of the player's own; their recordings follow the text, after a zero byte; or in three
+const VERSION := 4 ## 4: longer than 16 bars. 3: with sounds of the player's own; their recordings follow the text, after a zero byte; or in three
+const FIRST_BARS := 16 ## before version 4
 const FIRST_TRACKS := 4 ## version 1 had this many
-const BIGGEST := 1 << 20 ## bytes of text; a full song is under 10 KB
+const BIGGEST := 1 << 22 ## bytes of text; the longest song, full of short riffs, is under 1 MB
 const BIGGEST_SOUNDS := 1 << 28
 
 
@@ -14,7 +15,9 @@ static func to_text(blocks: Array[Vector3i], muted: Array[bool], volumes: Array[
 	sorted.sort() # by track, then bar: the same song always gives the same text
 	var lines := PackedStringArray()
 	var old := not leads.has(true)
+	var long := false
 	for b in sorted:
+		long = long or b.y >= FIRST_BARS
 		# The number is what counts; the name is there for people reading the file.
 		var id := Song.plain(b.z)
 		if sounds.has(id):
@@ -25,13 +28,13 @@ static func to_text(blocks: Array[Vector3i], muted: Array[bool], volumes: Array[
 	# A song that uses nothing newer stays a version 1 file, which older games open too.
 	for t in range(FIRST_TRACKS, Song.TRACKS):
 		old = old and not muted[t] and volumes[t] == 100
-	old = old and sounds.is_empty() and beats == 4
+	old = old and sounds.is_empty() and beats == 4 and not long
 	var recordings := PackedStringArray()
 	for id: int in sounds:
 		recordings.append(Sounds.to_line(id, sounds[id]))
 	var count := FIRST_TRACKS if old else Song.TRACKS
 	return '{\n  "app": "Riff Graph",\n  "version": %d,\n  "muted": %s,\n  "volume": %s,%s%s%s\n  "blocks": [\n%s\n  ]\n}\n' % [
-		1 if old else (2 if sounds.is_empty() and beats == 4 else VERSION), JSON.stringify(muted.slice(0, count)), JSON.stringify(volumes.slice(0, count)),
+		1 if old else (4 if long else (2 if sounds.is_empty() and beats == 4 else 3)), JSON.stringify(muted.slice(0, count)), JSON.stringify(volumes.slice(0, count)),
 		"" if old else '\n  "lead_in": %s,' % JSON.stringify(leads),
 		"" if beats == 4 else '\n  "beats": %d,' % beats,
 		"" if sounds.is_empty() else '\n  "sounds": [\n%s\n  ],' % ",\n".join(recordings), ",\n".join(lines)]
@@ -64,6 +67,7 @@ static func parse(text: String, riff_bars: PackedInt32Array, recordings := Packe
 	if int(data.version) > VERSION:
 		return {"error": "it was made by a newer version of Riff Graph."}
 	var count := FIRST_TRACKS if int(data.version) == 1 else Song.TRACKS
+	var last := FIRST_BARS if int(data.version) < 4 else Song.BARS
 	var sounds := {}
 	var beats := 4
 	if int(data.version) >= 3:
@@ -107,7 +111,7 @@ static func parse(text: String, riff_bars: PackedInt32Array, recordings := Packe
 	var blocks: Array[Vector3i] = []
 	var used := {}
 	for b: Variant in data.blocks:
-		if not b is Dictionary or not whole(b.get("track"), 1, count) or not whole(b.get("bar"), 1, Song.BARS) or not whole(b.get("sound" if b.has("sound") else "riff"), 1, 1 << 30):
+		if not b is Dictionary or not whole(b.get("track"), 1, count) or not whole(b.get("bar"), 1, last) or not whole(b.get("sound" if b.has("sound") else "riff"), 1, 1 << 30):
 			return damaged
 		if not b.has("sound") and (int(b.riff) >= Sounds.FIRST or not riff_bars[int(b.riff)]):
 			return {"error": "it uses a riff this version does not have."}
@@ -122,7 +126,7 @@ static func parse(text: String, riff_bars: PackedInt32Array, recordings := Packe
 		if not bars:
 			return damaged
 		for bar in range(block.y, block.y + bars):
-			if bar >= Song.BARS or used.has(Vector2i(block.x, bar)):
+			if bar >= last or used.has(Vector2i(block.x, bar)):
 				return damaged
 			used[Vector2i(block.x, bar)] = true
 		blocks.append(block)

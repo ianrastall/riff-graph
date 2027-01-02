@@ -74,7 +74,7 @@ func _initialize() -> void:
 	}
 	for what: String in bad:
 		check(SongFile.parse(bad[what], BARS).has("error"), "refused: " + what)
-	check("newer" in SongFile.parse(text.replace('"version": 1', '"version": 4'), BARS).get("error", ""), "a newer file says so")
+	check("newer" in SongFile.parse(text.replace('"version": 1', '"version": 5'), BARS).get("error", ""), "a newer file says so")
 	check("riff" in SongFile.parse(text.replace('"riff": 3', '"riff": 4'), BARS).get("error", ""), "an unknown riff says so")
 
 	# Three beats in a bar: riff 4 is such a one.
@@ -85,6 +85,19 @@ func _initialize() -> void:
 	var heard := SongFile.parse(three, both)
 	check(heard.get("blocks") == waltz and heard.get("beats") == 3 and '"version": 3' in three and back.beats == 4, "a song in three comes back in three")
 	check(SongFile.parse(three.replace('"beats": 3', '"beats": 4'), both).has("error") and SongFile.parse(three.replace('"beats": 3', '"beats": 5'), both).has("error"), "its riffs are refused in four, and other time signatures altogether")
+
+	# Longer than sixteen bars, up to a song that is full.
+	var far: Array[Vector3i] = [Vector3i(0, 14, 2), Vector3i(3, 16, 1)]
+	var long_text := SongFile.to_text(far, off, Song.full_volumes(), off, RIFFS)
+	check('"version": 4' in long_text and SongFile.parse(long_text, BARS).get("blocks") == far, "a song longer than sixteen bars comes back whole")
+	check(SongFile.parse(long_text.replace('"version": 4', '"version": 2'), BARS).has("error") and SongFile.parse(long_text.replace('"bar": 17', '"bar": 1025'), BARS).has("error"), "but not from an older game, nor past the longest there is")
+	var full: Array[Vector3i] = []
+	for i in Song.TRACKS * Song.BARS:
+		full.append(Vector3i(i / Song.BARS, i % Song.BARS, 1))
+	var t0 := Time.get_ticks_msec()
+	var full_text := SongFile.to_text(full, off, Song.full_volumes(), off, [{"name": "A name as long as any", "bars": 1, "family": 0}])
+	var t1 := Time.get_ticks_msec()
+	check(full_text.length() < SongFile.BIGGEST and SongFile.parse(full_text, BARS).get("blocks") == full, "the fullest song there can be fits: %d KB, %d ms to write and %d ms to read" % [full_text.length() / 1024, t1 - t0, Time.get_ticks_msec() - t1])
 
 	# Random damage is either refused or still a legal song; it never crashes.
 	var rng := RandomNumberGenerator.new()

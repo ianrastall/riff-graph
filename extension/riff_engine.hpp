@@ -69,10 +69,21 @@ public:
     void seek_bar(int32_t bar);
     void audition(int32_t riff);
 
-    // The song as WAV files, one for each of these tracks (from 0; ALL_TRACKS = the whole song); empty where
-    // there is nothing to hear. For an engine that is not playing; the song is gone from it afterwards.
+    // The whole arrangement at once: for every bar of every track, one track after the other, riff | bar in riff << 16,
+    // and the riff that leads in during it.
+    static constexpr int32_t BARS = RG_BARS;
+    void set_song(const godot::PackedInt32Array &cells, const godot::PackedInt32Array &leads, int32_t loop_bars);
+
+    // The song as WAV files, a piece at a time. For an engine that is not playing, until record_next() has given the last.
+    // First record(), then record_listen() until it gives 1 (it says how far it is), then for each file record_head() and
+    // the pieces from record_next(), for these tracks (from 0; ALL_TRACKS = the whole song). An empty list: that was all.
     static constexpr int32_t ALL_TRACKS = RG_ALL_TRACKS;
-    godot::Array record(const godot::PackedInt32Array &tracks);
+    bool record();
+    double record_listen();
+    int64_t record_size() const;
+    bool record_has(int32_t track) const;
+    godot::PackedByteArray record_head() const;
+    godot::Array record_next(const godot::PackedInt32Array &tracks);
 
     double get_position_bars() const;
     godot::PackedFloat32Array get_levels() const; // one per track, then low, mid, high
@@ -91,4 +102,6 @@ private:
     const rg_profile *profile(int32_t riff);
 
     EnginePtr engine_;
+    struct FreeTake { void operator()(rg_take *t) const { rg_take_free(t); } };
+    std::unique_ptr<rg_take, FreeTake> take_; // goes before the engine
 };

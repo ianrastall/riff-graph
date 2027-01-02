@@ -1,6 +1,7 @@
 class_name GridView
 extends Control
-## The song on graph paper: eight tracks by sixteen bars. Left paints, right erases.
+## The song on graph paper: eight tracks, and sixteen bars of it at a time. Left paints, right erases. The strip below
+## is the whole song, with the part that is shown.
 
 signal mute_pressed(track: int)
 signal lead_pressed(track: int)
@@ -10,10 +11,14 @@ signal swap_pressed(track: int)
 signal beats_pressed
 signal refused(track: int) ## the riff in hand cannot go on this track
 signal riff_lifted(riff: int) ## clicked a block with empty hands
-signal pointed(what: String) ## "cell", "block", "track", "volume", "lead", "swap", "beats", "ruler" or ""
+signal pointed(what: String) ## "cell", "block", "track", "volume", "lead", "swap", "beats", "ruler", "map" or ""
 
 const RULER := 26.0
 const PAD := 3.0
+const MAP := 18.0 ## height of the strip, with the gap above it
+const MORE := 16 ## empty bars after the song that the view can go to
+const QUIET := 3000 ## ms without the mouse before the view follows the music again
+const EDGE := 6.0 ## how near the edge a stroke must come to push the view on
 const SLIDER := 78.0 ## length of a volume slider
 const KNOB := 5.0
 const KNOB_DOWN := 9.0 ## from the middle of a row to its slider
@@ -32,11 +37,14 @@ var volumes := Song.full_volumes() ## percent
 var levels := PackedFloat32Array() ## as in Stage
 var position_bars := 0.0
 var playing := false
+var first := 0 ## bar on the left
+var seconds_per_bar := 0.0
 
 var swapping := Vector2i(-1, 0) ## the track and the riff on it that is being swapped for another
 var match_of := Callable() ## (riff, other riffs) -> RiffEngine.get_match()
 
 var _names: Array[String] = [] ## of the tracks
+var _all_runs: Array[Array] = [] ## as _runs() gives them, or empty
 var _in_use := Song.all_off() ## tracks with something on them
 var _hover := Vector2i(-1, -1) ## (bar, track)
 var _on_swap := false
@@ -46,6 +54,13 @@ var _stroke_start := 0
 var _on_box := false ## and over its checkbox
 var _on_slider := false ## the mouse is over the volume slider of the track in _hover
 var _sliding := -1 ## track whose volume is being dragged, or -1
+var _mouse := Vector2(-1.0, -1.0)
+var _moved := -QUIET ## when it last did, in ms
+var _carrying := false ## a riff from the shelf is being dragged across
+var _on_map := false
+var _grip := -1.0 ## where the strip is held, in bars from the left of the part shown; -1 if it is not
+var _following := true ## the view goes where the music is
+var _next_push := 0 ## ms
 
 
 func _ready() -> void:
@@ -53,40 +68,92 @@ func _ready() -> void:
 	song.changed.connect(_look_at_tracks)
 	_look_at_tracks()
 	mouse_exited.connect(func() -> void:
-		if not _stroke and _sliding < 0:
+		if not _stroke and _sliding < 0 and _grip < 0.0:
 			_hover = Vector2i(-1, -1)
 			_on_slider = false
 			_on_box = false
 			_on_swap = false
 			_on_beats = false
+			_on_map = false
 			pointed.emit(""))
 
 
 func _look_at_tracks() -> void:
 	_names.clear()
+	_all_runs.clear()
 	for t in Song.TRACKS:
 		_names.append(SongExport.track_name(song, t))
 		_in_use[t] = song.main_riff(t) != 0
 
 
 func bar_width() -> float:
-	return (size.x - Style.TRACK_HEADER) / Song.BARS
+	return (size.x - Style.TRACK_HEADER) / Style.BARS_SHOWN
 
 
 func row_height() -> float:
-	return (size.y - RULER) / Song.TRACKS
+	return (size.y - RULER - MAP) / Song.TRACKS
+
+
+# --- Moving along the song ------------------------------------------------------
+## How many bars the strip stands for: the song and some room to go on, or as far as the view has gone.
+func reach() -> int:
+	return mini(Song.BARS, maxi(song.loop_bars() + MORE, first + Style.BARS_SHOWN))
+
+
+func shows(bar: float) -> bool:
+	return bar >= first and bar < first + Style.BARS_SHOWN
+
+
+func scroll_to(bar: int) -> void:
+	first = clampi(bar, 0, mini(Song.BARS, maxi(song.loop_bars() + MORE, first + Style.BARS_SHOWN)) - Style.BARS_SHOWN)
+	_following = shows(position_bars)
+	if _carrying or _stroke or _hover != Vector2i(-1, -1):
+		_hover = cell_at(_mouse)
+
+
+## Turns to the page that this bar is on, unless it can be seen.
+func show_bar(bar: int) -> void:
+	if not shows(bar):
+		scroll_to(bar / Style.BARS_SHOWN * Style.BARS_SHOWN)
+
+
+func map_rect() -> Rect2:
+	return Rect2(Style.TRACK_HEADER, size.y - MAP + 6.0, size.x - Style.TRACK_HEADER, MAP - 6.0)
+
+
+func _bar_on_map(x: float) -> float:
+	return (x - Style.TRACK_HEADER) / map_rect().size.x * reach()
+
+
+## Once a frame, before anything is drawn.
+func keep_up() -> void:
+	var now := Time.get_ticks_msec()
+	if (_stroke or _carrying) and now >= _next_push:
+		_next_push = now + 120
+		var way := 1 if _mouse.x > size.x - EDGE else (-1 if _mouse.x < Style.TRACK_HEADER - EDGE else 0)
+		if way and (_stroke or Rect2(Style.TRACK_HEADER - 60.0, 0.0, size.x, size.y).has_point(_mouse)):
+			scroll_to(first + way)
+			if _stroke: # it goes on along the edge
+				_hover = cell_at(Vector2(size.x - 1.0 if way > 0 else Style.TRACK_HEADER, _mouse.y))
+				_apply_stroke()
+	if not playing or _stroke or _carrying or _grip >= 0.0:
+		return
+	if shows(position_bars):
+		_following = true
+	elif _following and now - _moved >= QUIET:
+		show_bar(int(position_bars))
 
 
 func cell_center(track: int, bar: int) -> Vector2:
-	return Vector2(Style.TRACK_HEADER + (bar + 0.5) * bar_width(), RULER + (track + 0.5) * row_height())
+	return Vector2(Style.TRACK_HEADER + (bar - first + 0.5) * bar_width(), RULER + (track + 0.5) * row_height())
 
 
-## (bar, track); -1 in either part means the header or the ruler.
+## (bar, track); -1 in either part means the header or the ruler, and in both, somewhere else.
 func cell_at(at: Vector2) -> Vector2i:
-	if not Rect2(Vector2.ZERO, size).has_point(at):
+	if not Rect2(Vector2.ZERO, size - Vector2(0.0, MAP)).has_point(at):
 		return Vector2i(-1, -1)
 	return Vector2i(
-		floori((at.x - Style.TRACK_HEADER) / bar_width()) if at.x >= Style.TRACK_HEADER else -1,
+		first + mini(Style.BARS_SHOWN - 1, floori((at.x - Style.TRACK_HEADER) / bar_width())) if at.x >= Style.TRACK_HEADER else -1,
 		floori((at.y - RULER) / row_height()) if at.y >= RULER else -1)
 
 
@@ -107,10 +174,13 @@ func _set_volume(track: int, percent: int) -> void:
 
 
 func hover_global(at: Vector2) -> void:
-	_hover = cell_at(get_global_transform().affine_inverse() * at)
+	_carrying = true
+	_mouse = get_global_transform().affine_inverse() * at
+	_hover = cell_at(_mouse)
 
 
 func drop_global(at: Vector2) -> void:
+	_carrying = false
 	var c := cell_at(get_global_transform().affine_inverse() * at)
 	if c.x >= 0 and c.y >= 0 and brush:
 		if song.takes(c.y, brush):
@@ -120,7 +190,13 @@ func drop_global(at: Vector2) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		_mouse = event.position
+		_moved = Time.get_ticks_msec()
 	if event is InputEventMouseMotion:
+		if _grip >= 0.0:
+			scroll_to(roundi(_bar_on_map(event.position.x) - _grip))
+			return
 		if _sliding >= 0:
 			_slide_to(event.position.x)
 			return
@@ -129,12 +205,16 @@ func _gui_input(event: InputEvent) -> void:
 		_on_box = _is_on_box(event.position)
 		_on_swap = _is_on_swap(event.position)
 		_on_beats = BEATS.has_point(event.position)
+		_on_map = map_rect().has_point(event.position)
 		if _stroke:
 			_apply_stroke()
 		else:
 			pointed.emit(_what_is_at(_hover))
 	elif event is InputEventMouseButton:
-		if _sliding >= 0:
+		if _grip >= 0.0:
+			if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+				_grip = -1.0
+		elif _sliding >= 0:
 			if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 				_sliding = -1
 				_hover = cell_at(event.position)
@@ -143,6 +223,15 @@ func _gui_input(event: InputEvent) -> void:
 			var c := cell_at(event.position)
 			if c.x < 0 and c.y >= 0:
 				_set_volume(c.y, volumes[c.y] + (NOTCH if event.button_index == MOUSE_BUTTON_WHEEL_UP else -NOTCH))
+			else:
+				scroll_to(first + (-2 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 2))
+		elif event.pressed and not _stroke and event.button_index in [MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
+			scroll_to(first + (-1 if event.button_index == MOUSE_BUTTON_WHEEL_LEFT else 1))
+		elif event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _stroke and map_rect().has_point(event.position):
+			var bar := _bar_on_map(event.position.x)
+			if not shows(bar): # beside the part shown: there first
+				scroll_to(roundi(bar - Style.BARS_SHOWN * 0.5))
+			_grip = clampf(_bar_on_map(event.position.x) - first, 0.0, Style.BARS_SHOWN)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _stroke and _is_on_slider(event.position):
 			_hover = cell_at(event.position)
 			_on_slider = true
@@ -193,7 +282,7 @@ func pointed_cell() -> Vector2i:
 
 func _what_is_at(c: Vector2i) -> String:
 	if c.x < 0 and c.y < 0:
-		return "beats" if _on_beats else ""
+		return "beats" if _on_beats else ("map" if _on_map else "")
 	if c.y < 0:
 		return "ruler"
 	if c.x < 0:
@@ -239,29 +328,33 @@ func _apply_stroke() -> void:
 		song.place(_hover.y, bar, brush)
 
 
+## Only the part of it that can be seen.
 func _block_rect(track: int, bar: int, bars: int) -> Rect2:
 	var w := bar_width()
-	return Rect2(Style.TRACK_HEADER + bar * w, RULER + track * row_height(), bars * w, row_height()).grow(-PAD)
+	var from := maxi(bar - first, 0)
+	var to := mini(bar + bars - first, Style.BARS_SHOWN)
+	return Rect2(Style.TRACK_HEADER + from * w, RULER + track * row_height(), (to - from) * w, row_height()).grow(-PAD)
 
 
 func _draw() -> void:
 	var w := bar_width()
 	var h := row_height()
 	var loop := song.loop_bars()
-	var right := Style.TRACK_HEADER + Song.BARS * w
+	var right := Style.TRACK_HEADER + Style.BARS_SHOWN * w
+	var bottom := RULER + Song.TRACKS * h
 
 	# Graph paper: a fine rule per beat, stronger per bar, strongest per phrase.
 	var beats := song.beats
-	for q in Song.BARS * beats + 1:
+	for q in Style.BARS_SHOWN * beats + 1:
 		var x := Style.TRACK_HEADER + q * w / beats
-		draw_line(Vector2(x, RULER), Vector2(x, size.y),
-			Style.RULE_PHRASE if q % (beats * 4) == 0 else (Style.RULE_BAR if q % beats == 0 else Style.RULE), 1.0)
+		draw_line(Vector2(x, RULER), Vector2(x, bottom),
+			Style.RULE_PHRASE if (q + first * beats) % (beats * 4) == 0 else (Style.RULE_BAR if q % beats == 0 else Style.RULE), 1.0)
 	for t in Song.TRACKS + 1:
 		draw_line(Vector2(Style.TRACK_HEADER, RULER + t * h), Vector2(right, RULER + t * h), Style.RULE_BAR, 1.0)
 
-	for bar in Song.BARS:
+	for bar in range(first, mini(first + Style.BARS_SHOWN, Song.BARS)):
 		var now := playing and int(position_bars) == bar
-		Style.text(self, Vector2(Style.TRACK_HEADER + bar * w + 4.0, 17.0), str(bar + 1), 14,
+		Style.text(self, Vector2(Style.TRACK_HEADER + (bar - first) * w + 4.0, 17.0), str(bar + 1), 14,
 			Style.INK if now else (Style.INK_DIM if bar < loop else Style.INK_DIM * Color(1, 1, 1, 0.45)))
 
 	Style.panel(self, BEATS, Style.PAPER.lightened(0.08), Style.INK if _on_beats and _hover == Vector2i(-1, -1) else Style.RULE_PHRASE, 1, 4)
@@ -296,18 +389,27 @@ func _draw() -> void:
 		if leads[t]:
 			draw_polyline(PackedVector2Array([box.position + Vector2(2.5, 6.0), box.position + Vector2(5.0, 9.0), box.position + Vector2(9.5, 3.0)]), Style.PAPER, 2.0, true)
 			for b in song.lead_ins(t):
-				_draw_lead(b, w)
+				if b.y > first and b.y <= first + Style.BARS_SHOWN:
+					_draw_lead(b, w)
 		if not muted[t]:
 			var bar_h := (h - 12.0) * levels[t]
 			draw_rect(Rect2(Style.TRACK_HEADER - 14.0, y + h - 6.0 - bar_h, 4.0, bar_h), Style.INK_DIM)
 
-	for b in song.blocks:
-		_draw_block(b, w)
+	for t in Song.TRACKS:
+		var bar := first
+		while bar < first + Style.BARS_SHOWN:
+			var b := song.block_at(t, bar)
+			if b == Song.NONE:
+				bar += 1
+			else:
+				_draw_block(b)
+				bar = b.y + song.length(b.z)
 
-	if loop < Song.BARS:
-		var x := Style.TRACK_HEADER + loop * w
-		draw_line(Vector2(x, 4.0), Vector2(x, size.y), Style.INK_DIM, 1.0)
+	if shows(loop):
+		var x := Style.TRACK_HEADER + (loop - first) * w
+		draw_line(Vector2(x, 4.0), Vector2(x, bottom), Style.INK_DIM, 1.0)
 		Style.text(self, Vector2(x + w - 30.0, 17.0), "loop", 13, Style.INK_DIM)
+	_draw_map(loop)
 
 	if brush and _hover.x >= 0 and _hover.y >= 0 and not _stroke:
 		var r := _block_rect(_hover.y, song.fit(_hover.x, brush), song.length(brush))
@@ -319,19 +421,62 @@ func _draw() -> void:
 			var others := song.heard_with(_hover.y, song.fit(_hover.x, brush), song.fit(_hover.x, brush) + song.length(brush))
 			Style.panel(self, r, color * Color(1, 1, 1, 0.22), color if others.is_empty() or not match_of.is_valid() else Style.MATCH_COLORS[match_of.call(brush, others).x], 2)
 
-	var px := Style.TRACK_HEADER + position_bars * w
-	draw_line(Vector2(px, 0.0), Vector2(px, size.y), Style.INK if playing else Style.INK_DIM, 2.0)
+	if shows(position_bars):
+		var px := Style.TRACK_HEADER + (position_bars - first) * w
+		draw_line(Vector2(px, 0.0), Vector2(px, bottom), Style.INK if playing else Style.INK_DIM, 2.0)
+
+
+static func clock(seconds: float) -> String:
+	return "%d:%02d" % [int(seconds) / 60, int(seconds) % 60]
+
+
+## The whole song in small, the part of it that is shown, and where the music is.
+func _draw_map(loop: int) -> void:
+	var r := map_rect()
+	var per_bar := r.size.x / reach()
+	Style.text(self, Vector2(0.0, r.end.y - 2.0), "%s of %s" % [clock(position_bars * seconds_per_bar), clock(loop * seconds_per_bar)], 12, Style.INK_DIM)
+	draw_rect(r, Style.PAPER.lightened(0.05))
+	draw_rect(Rect2(r.position, Vector2(loop * per_bar, r.size.y)), Style.PAPER.lightened(0.1))
+	var thin := r.size.y / Song.TRACKS
+	for t in Song.TRACKS:
+		for run in _runs(t):
+			draw_rect(Rect2(r.position + Vector2(run.x * per_bar, t * thin), Vector2(maxf(1.0, (run.y - run.x) * per_bar), thin)), Color(Style.FAMILY_COLORS[run.z], 0.3 if muted[t] else 0.9))
+	var shown := Rect2(r.position.x + first * per_bar, r.position.y, Style.BARS_SHOWN * per_bar, r.size.y).grow_individual(0.0, 2.0, 0.0, 2.0)
+	Style.panel(self, shown, Color(Style.INK, 0.12), Style.INK if _on_map or _grip >= 0.0 else Style.INK_DIM, 1, 3)
+	draw_line(Vector2(r.position.x + position_bars * per_bar, r.position.y - 2.0), Vector2(r.position.x + position_bars * per_bar, r.end.y + 2.0), Style.INK, 1.5)
+
+
+## Stretches of a track with one sort of riff and no gap: (first bar, bar after it, family). Kept until the song changes.
+func _runs(track: int) -> Array[Vector3i]:
+	if _all_runs.is_empty():
+		for t in Song.TRACKS:
+			var found: Array[Vector3i] = []
+			var bar := 0
+			while bar < song.loop_bars():
+				var b := song.block_at(t, bar)
+				if b == Song.NONE:
+					bar += 1
+					continue
+				var family: int = riffs[Song.plain(b.z) - 1].family
+				var end := b.y + song.length(b.z)
+				if not found.is_empty() and found[-1].y == b.y and found[-1].z == family:
+					found[-1].y = end
+				else:
+					found.append(Vector3i(b.y, end, family))
+				bar = end
+			_all_runs.append(found)
+	return _all_runs[track]
 
 
 ## A wedge that rises over the half bar before the block.
 func _draw_lead(b: Vector3i, w: float) -> void:
-	var r := _block_rect(b.x, b.y, 1)
+	var r := Rect2(Style.TRACK_HEADER + (b.y - first) * w, RULER + b.x * row_height(), w, row_height()).grow(-PAD)
 	var color := Style.INK_DIM if muted[b.x] else Style.FAMILY_COLORS[riffs[Song.plain(b.z) - 1].family]
 	var from := Vector2(r.position.x - PAD - w * 0.5, r.end.y)
 	draw_colored_polygon(PackedVector2Array([from, Vector2(r.position.x - 1.0, r.position.y + 4.0), Vector2(r.position.x - 1.0, r.end.y)]), Color(color, 0.55))
 
 
-func _draw_block(b: Vector3i, w: float) -> void:
+func _draw_block(b: Vector3i) -> void:
 	var info: Dictionary = riffs[Song.plain(b.z) - 1]
 	var bars := song.length(b.z)
 	var color := Style.FAMILY_COLORS[info.family]
@@ -342,6 +487,12 @@ func _draw_block(b: Vector3i, w: float) -> void:
 		color = color.lerp(Style.INK_DIM, 0.75)
 	var chosen := swapping.x == b.x and swapping.y == Song.plain(b.z)
 	Style.panel(self, r.grow(glow * 2.5), Style.PAPER.lerp(color, 0.34 + glow * 0.45), Style.INK if chosen else color, 2 if chosen else 1)
+	# Its wave, from the first bar of it that can be seen to the last.
+	var wave := shapes[Song.plain(b.z)]
+	var from := maxi(first - b.y, 0)
+	var to := mini(first + Style.BARS_SHOWN - b.y, bars)
+	if to - from < bars:
+		wave = wave.slice(from * wave.size() / bars, to * wave.size() / bars)
 	var tall := r.size.y >= 46.0 # room for the name above the wave; otherwise it is written over a fainter one
-	Style.shape(self, Rect2(r.position + Vector2(4.0, 20.0), r.size - Vector2(8.0, 24.0)) if tall else r.grow(-4.0), shapes[Song.plain(b.z)], color * Color(1, 1, 1, 0.8 if tall else 0.4))
+	Style.shape(self, Rect2(r.position + Vector2(4.0, 20.0), r.size - Vector2(8.0, 24.0)) if tall else r.grow(-4.0), wave, color * Color(1, 1, 1, 0.8 if tall else 0.4))
 	Style.fitted(self, Vector2(r.position.x + 6.0, r.position.y + 15.0 if tall else r.get_center().y + 5.0), info.name + (" ½" if b.z != Song.plain(b.z) else ""), 13, Style.INK, r.size.x - 9.0)

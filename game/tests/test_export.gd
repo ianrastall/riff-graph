@@ -52,5 +52,7 @@ func _initialize() -> void:
 	check(alone.tracks().is_empty(), "an empty song has nothing to export")
 	check(work.write({0: folder.path_join("nowhere/x.wav")}) == folder.path_join("nowhere/x.wav"), "a file that cannot be written is named")
 	check(FileAccess.get_file_as_bytes(whole) == bytes, "and the others are left alone")
+	work.stopped = true
+	check(work.write({0: folder.path_join("x.wav")}) != "" and DirAccess.get_files_at(folder).size() == 4, "one that is stopped leaves nothing behind")
 	print("FAILED: %d" % _failed if _failed else "all passed")
 	quit(_failed)

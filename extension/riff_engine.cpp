@@ -24,6 +24,7 @@ int32_t RiffPlayback::_mix(AudioFrame *buffer, float, int32_t frames) {
 
 bool RiffEngine::setup(double mix_rate, const PackedByteArray &kit, int32_t beats) {
     profiles_.clear();
+    take_.reset();
     engine_ = EnginePtr(rg_create(mix_rate, static_cast<uint32_t>(beats), kit.ptr(), static_cast<size_t>(kit.size())), rg_destroy);
     return engine_ != nullptr;
 }
@@ -120,17 +121,62 @@ void RiffEngine::set_playing(bool playing) { NEED_ENGINE_VOID(); rg_set_playing(
 void RiffEngine::seek_bar(int32_t bar) { NEED_ENGINE_VOID(); rg_seek(engine_.get(), bar); }
 void RiffEngine::audition(int32_t riff) { NEED_ENGINE_VOID(); rg_audition(engine_.get(), riff); }
 
-Array RiffEngine::record(const PackedInt32Array &tracks) {
+bool RiffEngine::record() {
+    NEED_ENGINE(false);
+    take_.reset();
+    take_.reset(rg_record(engine_.get()));
+    return take_ != nullptr;
+}
+
+double RiffEngine::record_listen() {
+    ERR_FAIL_COND_V(!take_, 1.0);
+    return rg_take_listen(take_.get());
+}
+
+int64_t RiffEngine::record_size() const { return take_ ? int64_t(rg_take_bytes(take_.get())) : 0; }
+
+bool RiffEngine::record_has(int32_t track) const { return take_ && rg_take_has(take_.get(), track); }
+
+PackedByteArray RiffEngine::record_head() const {
+    PackedByteArray out;
+    ERR_FAIL_COND_V(!take_, out);
+    out.resize(RG_WAV_HEAD);
+    rg_take_head(take_.get(), out.ptrw());
+    return out;
+}
+
+Array RiffEngine::record_next(const PackedInt32Array &tracks) {
     Array out;
-    NEED_ENGINE(out);
-    const std::unique_ptr<rg_take, decltype(&rg_take_free)> take(rg_record(engine_.get()), rg_take_free);
-    ERR_FAIL_COND_V_MSG(!take, out, "Not enough memory to record the song.");
-    for (int32_t track : tracks) {
-        PackedByteArray wav;
-        if (rg_take_has(take.get(), track) && wav.resize(int64_t(rg_take_bytes(take.get()))) == OK) rg_take_wav(take.get(), track, wav.ptrw());
-        out.push_back(wav);
+    ERR_FAIL_COND_V(!take_, out);
+    std::vector<PackedByteArray> parts(tracks.size());
+    uint8_t *to[RG_TRACKS + 1] = {};
+    for (int64_t i = 0; i < tracks.size(); ++i) {
+        const int32_t track = tracks[i] == ALL_TRACKS ? RG_TRACKS : tracks[i];
+        ERR_FAIL_COND_V(track < 0 || track > RG_TRACKS || to[track] || parts[size_t(i)].resize(RG_PIECE_BYTES) != OK, out);
+        to[track] = parts[size_t(i)].ptrw();
+    }
+    const size_t bytes = rg_take_next(take_.get(), to);
+    if (!bytes) {
+        take_.reset();
+        return out;
+    }
+    for (PackedByteArray &part : parts) {
+        part.resize(int64_t(bytes));
+        out.push_back(part);
     }
     return out;
+}
+
+void RiffEngine::set_song(const PackedInt32Array &cells, const PackedInt32Array &leads, int32_t loop_bars) {
+    NEED_ENGINE_VOID();
+    ERR_FAIL_COND(cells.size() != RG_TRACKS * RG_BARS || leads.size() != cells.size());
+    const int32_t *cell = cells.ptr(), *lead = leads.ptr();
+    for (int32_t t = 0; t < RG_TRACKS; ++t)
+        for (int32_t b = 0; b < RG_BARS; ++b, ++cell, ++lead) {
+            rg_set_cell(engine_.get(), t, b, *cell & 0xffff, *cell >> 16);
+            rg_set_lead(engine_.get(), t, b, *lead);
+        }
+    rg_set_loop_bars(engine_.get(), loop_bars);
 }
 
 double RiffEngine::get_position_bars() const {
@@ -173,7 +219,14 @@ void RiffEngine::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_match", "riff", "others"), &RiffEngine::get_match);
     ClassDB::bind_method(D_METHOD("set_sound", "id", "sound"), &RiffEngine::set_sound);
     BIND_CONSTANT(ALL_TRACKS);
-    ClassDB::bind_method(D_METHOD("record", "tracks"), &RiffEngine::record);
+    BIND_CONSTANT(BARS);
+    ClassDB::bind_method(D_METHOD("set_song", "cells", "leads", "loop_bars"), &RiffEngine::set_song);
+    ClassDB::bind_method(D_METHOD("record"), &RiffEngine::record);
+    ClassDB::bind_method(D_METHOD("record_listen"), &RiffEngine::record_listen);
+    ClassDB::bind_method(D_METHOD("record_size"), &RiffEngine::record_size);
+    ClassDB::bind_method(D_METHOD("record_has", "track"), &RiffEngine::record_has);
+    ClassDB::bind_method(D_METHOD("record_head"), &RiffEngine::record_head);
+    ClassDB::bind_method(D_METHOD("record_next", "tracks"), &RiffEngine::record_next);
     ClassDB::bind_method(D_METHOD("set_lead", "track", "bar", "riff"), &RiffEngine::set_lead);
     ClassDB::bind_method(D_METHOD("set_loop_bars", "bars"), &RiffEngine::set_loop_bars);
     ClassDB::bind_method(D_METHOD("set_muted", "track", "muted"), &RiffEngine::set_muted);

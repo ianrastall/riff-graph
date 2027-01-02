@@ -9,6 +9,7 @@ const HINTS := {
 	"block": "Click to replace. Right-click erases.",
 	"empty_hand": "Pick a riff below, or click a block to copy it.",
 	"ruler": "Click to jump to this bar.",
+	"map": "The whole song: drag to move along it. The mouse wheel, Page Up and Page Down do too.",
 	"track": "Click to mute or unmute this track (or press 1 to 8).",
 	"volume": "Drag to set this track's volume, or scroll.",
 	"swap": "Swap one riff of this track for another, everywhere at once.",
@@ -65,6 +66,7 @@ var _notice_until := 0 ## a notice covers the hints until this time, in ms
 var choose_file: Callable = _choose_file
 var _choosing := false
 var _exporting := -1 ## the task that is writing sound files, or -1
+var _export_work: SongExport
 var _path := "" ## of the open song; empty until it is saved
 var _saved := [] ## what _work() was when last saved
 
@@ -107,8 +109,8 @@ func _ready() -> void:
 		label.add_theme_font_override("font", Style.font())
 		add_child(label)
 	play_button = _button("Play", toggle_play)
-	undo_button = _button("Undo", song.undo)
-	redo_button = _button("Redo", song.redo)
+	undo_button = _button("Undo", undo)
+	redo_button = _button("Redo", redo)
 	clear_button = _button("Clear", song.clear)
 	balance_button = _button("Balance", toggle_balance, "Share 100% between the tracks (B)")
 	new_button = _button("New", new_song, "Start an empty song (Ctrl+N)")
@@ -232,7 +234,10 @@ func _process(_delta: float) -> void:
 		view.levels = levels
 		view.playing = playing
 	if Time.get_ticks_msec() >= _notice_until:
-		hint.text = _hint_words()
+		hint.text = "Exporting... %d%%" % int(_export_work.progress * 100.0) if _exporting >= 0 else _hint_words()
+	grid.seconds_per_bar = engine.get_seconds_per_bar()
+	grid.keep_up()
+	stage.first = grid.first
 	stage.plot()
 	grid.queue_redraw()
 	if sound_window.visible:
@@ -259,6 +264,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		export_song()
 	elif key == KEY_SPACE:
 		toggle_play()
+	elif key in [KEY_PAGEUP, KEY_PAGEDOWN]:
+		grid.scroll_to(grid.first + Style.BARS_SHOWN * (1 if key == KEY_PAGEDOWN else -1))
+	elif key in [KEY_LEFT, KEY_RIGHT]:
+		grid.scroll_to(grid.first + 4 * (1 if key == KEY_RIGHT else -1))
+	elif key == KEY_HOME:
+		grid.scroll_to(0)
+	elif key == KEY_END:
+		grid.scroll_to(song.loop_bars() - Style.BARS_SHOWN + 4)
 	elif key == KEY_H and brush:
 		toggle_half(brush)
 	elif key == KEY_B:
@@ -272,9 +285,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif key >= KEY_1 and key < KEY_1 + Song.TRACKS:
 		toggle_mute(key - KEY_1)
 	elif event.ctrl_pressed and (key == KEY_Y or (key == KEY_Z and event.shift_pressed)):
-		song.redo()
+		redo()
 	elif event.ctrl_pressed and key == KEY_Z:
-		song.undo()
+		undo()
 
 
 func _notification(what: int) -> void:
@@ -282,7 +295,17 @@ func _notification(what: int) -> void:
 		if song == null:
 			get_tree().quit()
 		else: # a moment later: nodes cannot be added while this notice goes round
-			_offer_to_save.call_deferred(_quit)
+			_close.call_deferred()
+
+
+func _close() -> void:
+	if _exporting < 0:
+		_offer_to_save(_quit)
+		return
+	question.ask("The export is not finished. Stop it?", ["Stop it", "Go on"], func(i: int) -> void:
+		if i == 0:
+			_export_work.stopped = true
+			_offer_to_save(_quit))
 
 
 func _quit() -> void:
@@ -413,7 +436,8 @@ func export_song() -> void:
 
 func _export(work: SongExport, paths: Dictionary) -> void:
 	export_button.disabled = true
-	_notice("Exporting...", 60000)
+	_notice("", 0) # how far it is comes in place of the hints
+	_export_work = work
 	_exporting = WorkerThreadPool.add_task(func() -> void: _exported.call_deferred(work.write(paths), paths))
 
 
@@ -421,6 +445,8 @@ func _exported(failed: String, paths: Dictionary) -> void:
 	WorkerThreadPool.wait_for_task_completion(_exporting)
 	_exporting = -1
 	export_button.disabled = false
+	if _export_work.stopped:
+		return
 	if failed.is_empty():
 		_notice("Exported %s" % (paths.values()[0].get_file() if paths.size() == 1 else "%d tracks" % paths.size()), 5000)
 		return
@@ -443,6 +469,7 @@ func _start(path: String, blocks: Array[Vector3i], muted: Array[bool], volumes: 
 	grid.leads.assign(leads)
 	song.start_from(blocks)
 	engine.seek_bar(0)
+	grid.first = 0
 	for track in Song.TRACKS:
 		set_volume(track, volumes[track])
 		if grid.muted[track] != muted[track]:
@@ -773,7 +800,7 @@ func set_volume(track: int, percent: int) -> void:
 
 func toggle_lead(track: int) -> void:
 	grid.leads[track] = not grid.leads[track]
-	SongExport.tell_leads(engine, song, grid.leads)
+	SongExport.tell(engine, song, grid.leads)
 	_show_name()
 
 
@@ -813,6 +840,30 @@ func set_brush(riff: int) -> void:
 	if riff:
 		tray.reveal(riff)
 	tray.queue_redraw()
+
+
+func undo() -> void:
+	_go_back(song.undo)
+
+
+func redo() -> void:
+	_go_back(song.redo)
+
+
+## In a long song the change may be somewhere else: go and see it.
+func _go_back(step: Callable) -> void:
+	var was := song.cells.duplicate()
+	step.call()
+	var changed := Song.BARS
+	for track in Song.TRACKS:
+		for bar in range(grid.first, grid.first + Style.BARS_SHOWN):
+			if was[track * Song.BARS + bar] != song.cells[track * Song.BARS + bar]:
+				return
+	for i in was.size():
+		if was[i] != song.cells[i]:
+			changed = mini(changed, i % Song.BARS)
+	if changed < Song.BARS:
+		grid.show_bar(changed)
 
 
 func _on_song_changed() -> void:
@@ -886,7 +937,7 @@ func _layout() -> void:
 	var extra := maxf(0.0, size.y - 720.0)
 	_shelf = maxf(_shelf, tray.full_height())
 	var tray_h := minf(_shelf, size.y * 0.36)
-	var grid_h := 288.0 + extra * 0.55
+	var grid_h := 304.0 + extra * 0.55
 	tray.position = Vector2(m, size.y - 20.0 - tray_h)
 	tray.size = Vector2(w + Tray.BAR, tray_h) # the scroll bar sits in the margin
 	grid.position = Vector2(m, tray.position.y - 16.0 - grid_h)

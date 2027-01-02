@@ -15,7 +15,8 @@ const MY_SOUNDS := 8 ## the last family
 const MARGIN := 32.0
 const MATCH_COLORS: Array[Color] = [Color("ef4d4d"), Color("f4cf47"), Color("4f9dff"), Color("45d07f")] ## clashing to good
 
-const TRACK_HEADER := 168.0 ## space left of bar 1, shared by stage and grid
+const TRACK_HEADER := 168.0 ## space left of the first bar, shared by stage and grid
+const BARS_SHOWN := 16 ## at a time, likewise
 
 static var _font: SystemFont
 

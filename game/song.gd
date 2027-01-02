@@ -5,7 +5,8 @@ extends RefCounted
 signal changed
 
 const TRACKS := 8
-const BARS := 16
+const BARS := 1024 ## the longest song: the engine's BARS
+const STEPS_BACK := 300 ## that can be undone
 const HALF_TIME := 1024 ## added to the id of a two-bar riff, it lasts four: the engine's HALF_TIME
 const LOUDEST := 125 ## track volume in percent; 100 is as recorded
 const NONE := Vector3i(-1, -1, 0)
@@ -18,6 +19,11 @@ var riff_bars: PackedInt32Array
 var families: PackedInt32Array
 var beats := 4 ## in a bar: 3 or 4
 
+## For every bar of every track, one track after the other: riff | bar in riff << 16, or 0. What `blocks` says, for finding
+## things in long songs, and for the engine.
+var cells := PackedInt32Array()
+
+var _tracks: Array[Dictionary] = [] ## what is known about each track; empty until somebody asks, after a change
 var _undo: Array = []
 var _redo: Array = []
 var _before: Array[Vector3i] = []
@@ -29,6 +35,61 @@ func _init(lengths: PackedInt32Array, sorts := PackedInt32Array(), beats_in_bar 
 	beats = beats_in_bar
 	riff_bars = lengths.duplicate()
 	riff_bars.resize(maxi(lengths.size(), Sounds.FIRST + Sounds.MOST)) # nothing until there are sounds
+	cells.resize(TRACKS * BARS)
+
+
+# --- Keeping track ------------------------------------------------------------
+func _add(block: Vector3i) -> void:
+	blocks.append(block)
+	_mark(block, true)
+
+
+func _remove(block: Vector3i) -> void:
+	if block != NONE:
+		blocks.erase(block)
+		_mark(block, false)
+
+
+func _mark(block: Vector3i, there: bool) -> void:
+	var at := block.x * BARS + block.y
+	for i in length(block.z):
+		cells[at + i] = (block.z | i << 16) if there else 0
+	_tracks.clear()
+
+
+## To be called when `blocks` has been changed in any other way.
+func _look_again() -> void:
+	cells.fill(0)
+	for b in blocks:
+		_mark(b, true)
+	_tracks.clear()
+
+
+## {"sort": its one family, or ANY, or MIXED; "riffs": each once; "bars": {plain riff: how many it fills};
+## "first": {plain riff: its first block}; "end": the bar after the last}
+func _track(track: int) -> Dictionary:
+	if _tracks.is_empty():
+		for t in TRACKS:
+			_tracks.append({"sort": ANY, "riffs": PackedInt32Array(), "bars": {}, "first": {}, "end": 0})
+		for b in blocks:
+			var its := _tracks[b.x]
+			var id := plain(b.z)
+			var long := length(b.z)
+			its.end = maxi(its.end, b.y + long)
+			its.bars[id] = its.bars.get(id, 0) + long
+			if not its.first.has(id) or b.y < its.first[id].y:
+				its.first[id] = b
+			if not its.riffs.has(b.z):
+				its.riffs.append(b.z)
+				var sort := sort_of(b.z)
+				if sort != ANY:
+					its.sort = sort if its.sort in [ANY, sort] else MIXED
+	return _tracks[track]
+
+
+## Every riff on a track once, at each speed it has there.
+func riffs_on(track: int) -> PackedInt32Array:
+	return _track(track).riffs
 
 
 ## The length of every riff by id, from RiffEngine.get_riffs(); below 0 for those with three beats in a bar.
@@ -92,6 +153,7 @@ func set_sound_bars(id: int, bars: int) -> void:
 				for place_ in places:
 					taken[place_] = true
 		blocks_then.assign(kept)
+	_look_again()
 	changed.emit()
 
 
@@ -106,10 +168,12 @@ func sort_of(riff: int) -> int:
 
 ## The one family of riffs on this track; or ANY, or MIXED. `but` is a riff that does not count.
 func sort_on(track: int, but := 0) -> int:
+	if but == 0:
+		return _track(track).sort
 	var found := ANY
-	for b in blocks:
-		var sort := sort_of(b.z)
-		if b.x != track or sort == ANY or plain(b.z) == but:
+	for riff in riffs_on(track):
+		var sort := sort_of(riff)
+		if sort == ANY or plain(riff) == but:
 			continue
 		if found != ANY and found != sort:
 			return MIXED
@@ -125,15 +189,11 @@ func takes(track: int, riff: int, but := 0) -> bool:
 # --- One riff for another -------------------------------------------------------
 ## The riff that this track has most of; the first one if that is not clear. 0 if the track is empty.
 func main_riff(track: int) -> int:
-	var bars := {}
-	var sorted := blocks.duplicate()
-	sorted.sort()
-	for b: Vector3i in sorted:
-		if b.x == track:
-			bars[plain(b.z)] = bars.get(plain(b.z), 0) + length(b.z)
+	var its := _track(track)
 	var best := 0
-	for id: int in bars:
-		if bars[id] > bars.get(best, 0):
+	for id: int in its.bars:
+		var more: int = its.bars[id] - its.bars.get(best, 0)
+		if more > 0 or (more == 0 and its.first[id].y < its.first[best].y):
 			best = id
 	return best
 
@@ -146,6 +206,7 @@ func count_of(track: int, riff: int) -> int:
 ## whole phrase if nothing else is in it, and otherwise the old riff stays. Two for four come twice.
 func swapped(track: int, from: int, to: int) -> Array[Vector3i]:
 	var result: Array[Vector3i] = []
+	var added := {}
 	var old: Array[Vector3i] = []
 	for b in blocks:
 		if b.x == track and plain(b.z) == plain(from):
@@ -168,10 +229,11 @@ func swapped(track: int, from: int, to: int) -> Array[Vector3i]:
 			news = [Vector3i(track, b.y, plain(to))]
 		else:
 			var start := b.y / 4 * 4
-			var others := blocks.any(func(o: Vector3i) -> bool: return o.x == track and plain(o.z) != plain(from) and o.y < start + 4 and o.y + length(o.z) > start)
+			var others := range(start, start + 4).any(func(bar: int) -> bool: return not plain(block_at(track, bar).z) in [0, plain(from)])
 			news = [b if others else Vector3i(track, start, plain(to))]
 		for block in news:
-			if not result.has(block):
+			if not added.has(block):
+				added[block] = true
 				result.append(block)
 	return result
 
@@ -180,16 +242,29 @@ func swapped(track: int, from: int, to: int) -> Array[Vector3i]:
 func swap(track: int, from: int, to: int) -> int:
 	var before := count_of(track, from)
 	var after := swapped(track, from, to)
-	_in_edit(func() -> void: blocks.assign(after))
+	_in_edit(func() -> void:
+		blocks.assign(after)
+		_look_again())
 	return before - count_of(track, from) if plain(from) != plain(to) else 0
 
 
 ## Riffs that are heard on other tracks somewhere between these bars; all tracks of `but_sort` are left out too.
 func heard_with(track: int, from: int, to: int, but_sort := ANY) -> PackedInt32Array:
 	var found := PackedInt32Array()
-	for b in blocks:
-		if b.x != track and b.y < to and b.y + length(b.z) > from and not found.has(b.z) and (but_sort == ANY or sort_on(b.x) != but_sort):
-			found.append(b.z)
+	for t in TRACKS:
+		if t == track or (but_sort != ANY and sort_on(t) == but_sort):
+			continue
+		if from <= 0 and to >= _track(t).end:
+			for riff in riffs_on(t):
+				if not found.has(riff):
+					found.append(riff)
+			continue
+		var bar := maxi(from, 0)
+		while bar < mini(to, BARS):
+			var b := block_at(t, bar)
+			if b != NONE and not found.has(b.z):
+				found.append(b.z)
+			bar = bar + 1 if b == NONE else b.y + length(b.z)
 	return found
 
 
@@ -197,21 +272,21 @@ func heard_with(track: int, from: int, to: int, but_sort := ANY) -> PackedInt32A
 func with_blocks(others: Array[Vector3i]) -> Song:
 	var copy := Song.new(riff_bars, families, beats)
 	copy.blocks.assign(others)
+	copy._look_again()
 	return copy
 
 
 ## Blocks that a lead-in can run into: where each riff first appears on this track, unless that is the very start.
 func lead_ins(track: int) -> Array[Vector3i]:
-	var found: Array[Vector3i] = []
-	var met := {}
-	var sorted := blocks.duplicate()
-	sorted.sort()
-	for b: Vector3i in sorted:
-		if b.x == track and not met.has(plain(b.z)):
-			met[plain(b.z)] = true
+	var its := _track(track)
+	if not its.has("leads"):
+		var found: Array[Vector3i] = []
+		for b: Vector3i in its.first.values():
 			if b.y > 0:
 				found.append(b)
-	return found
+		found.sort()
+		its.leads = found
+	return its.leads
 
 
 ## Mutes, lead-ins and volumes as a new song has them.
@@ -229,10 +304,10 @@ static func full_volumes() -> Array[int]:
 
 
 func block_at(track: int, bar: int) -> Vector3i:
-	for b in blocks:
-		if b.x == track and bar >= b.y and bar < b.y + length(b.z):
-			return b
-	return NONE
+	if track < 0 or track >= TRACKS or bar < 0 or bar >= BARS:
+		return NONE
+	var cell := cells[track * BARS + bar]
+	return Vector3i(track, bar - (cell >> 16), cell & 0xffff) if cell else NONE
 
 
 ## Where a riff lands if dropped on `bar`: back at a multiple of its own length, so that a two-bar riff
@@ -251,19 +326,21 @@ func place(track: int, bar: int, riff: int) -> void:
 		return
 	_in_edit(func() -> void:
 		for b in range(block.y, block.y + length(riff)):
-			blocks.erase(block_at(track, b))
-		blocks.append(block))
+			_remove(block_at(track, b))
+		_add(block))
 
 
 func erase_at(track: int, bar: int) -> void:
 	var block := block_at(track, bar)
 	if block != NONE:
-		_in_edit(func() -> void: blocks.erase(block))
+		_in_edit(func() -> void: _remove(block))
 
 
 func clear() -> void:
 	if not blocks.is_empty():
-		_in_edit(func() -> void: blocks.clear())
+		_in_edit(func() -> void:
+			blocks.clear()
+			_look_again())
 
 
 ## Everything between begin_edit() and end_edit() becomes one undo step.
@@ -279,6 +356,8 @@ func end_edit() -> void:
 	_editing = false
 	if _before != blocks:
 		_undo.append(_before)
+		if _undo.size() > STEPS_BACK:
+			_undo.pop_front()
 		_redo.clear()
 		changed.emit()
 
@@ -305,6 +384,7 @@ func redo() -> void:
 func start_from(song_blocks: Array[Vector3i]) -> void:
 	_editing = false
 	blocks.assign(song_blocks)
+	_look_again()
 	forget_history()
 	changed.emit()
 
@@ -317,8 +397,8 @@ func forget_history() -> void:
 ## The song loops at the end of its last four-bar phrase, so it never runs into silence.
 func loop_bars() -> int:
 	var end := 1
-	for b in blocks:
-		end = maxi(end, b.y + length(b.z))
+	for t in TRACKS:
+		end = maxi(end, _track(t).end)
 	return ceili(end / 4.0) * 4
 
 
@@ -337,4 +417,5 @@ func _step(from: Array, to: Array) -> void:
 		return
 	to.append(blocks.duplicate())
 	blocks.assign(from.pop_back())
+	_look_again()
 	changed.emit()

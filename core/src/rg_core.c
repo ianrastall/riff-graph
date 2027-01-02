@@ -97,7 +97,7 @@ struct rg_engine {
     const rg_sound *now[RG_SOUNDS]; // the same for the whole of one rg_render()
     uint32_t bar, in_bar;           // song clock
     uint32_t idle_bar, idle_in_bar; // preview clock while stopped
-    int32_t was_playing, last_audition;
+    int32_t was_playing, last_audition, over; // over: an export has come to the end of the song
     float song_gain, room_gain;
     rg_tail tail; // the reverberation of all lanes together
     float fade_step, stop_step, gain_step, duck_step;
@@ -619,12 +619,12 @@ static void render(rg_engine *e, float *out_lr, float *const *tracks, float *con
 
         const uint32_t half = e->bar_frames / 2u;
         for (int t = 0; t < RG_TRACKS; ++t) {
-            const int32_t cell = playing ? a_load(&e->cells[t][e->bar]) : 0;
+            const int32_t cell = playing && !e->over ? a_load(&e->cells[t][e->bar]) : 0;
             const uint32_t pos = (uint32_t)(cell >> 16) * e->bar_frames + e->in_bar;
             lane *l = &e->lanes[t];
             lane_aim(e, l, &l->main, cell & 0xffff, pos, fade);
 
-            const int32_t lead = playing && e->in_bar >= half ? a_load(&e->leads[t][e->bar]) : 0;
+            const int32_t lead = playing && !e->over && e->in_bar >= half ? a_load(&e->leads[t][e->bar]) : 0;
             const uint32_t to_go = e->bar_frames - e->in_bar; // rises from nothing, however late it starts
             const riff_data *into = data_now(e, lead);
             if (lane_aim(e, l, &l->lead, lead, into ? into->body - to_go : 0u, fade) && l->lead.riff) l->lead.step = 1.0f / (float)to_go;
@@ -682,11 +682,14 @@ uint32_t rg_offline_start(rg_engine *e, int heard[RG_TRACKS]) {
     }
     e->song_gain = 1.0f;
     e->bar = e->in_bar = 0;
+    e->over = 0;
     a_store(&e->seek_bar, 0);
     rg_audition(e, 0);
     rg_set_playing(e, 1);
     return (uint32_t)a_load(&e->loop_bars);
 }
+
+void rg_offline_end(rg_engine *e, int over) { e->over = over; }
 
 void rg_offline_render(rg_engine *e, float *const tracks[RG_TRACKS], float *const sends[RG_TRACKS], uint32_t frames) { render(e, NULL, tracks, sends, frames); }
 

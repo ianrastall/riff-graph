@@ -12,8 +12,11 @@ func check(ok: bool, what: String) -> void:
 
 func _initialize() -> void:
 	var s := Song.new(PackedInt32Array([0, 1, 2, 4])) # riff id = 1, 2 or 4 bars long
+	s.place(0, 1022, 3)
+	check(Song.BARS == 1024 and Song.BARS == RiffEngine.BARS and s.blocks == [Vector3i(0, 1020, 3)] and s.block_at(0, 1023) == s.blocks[0] and s.loop_bars() == 1024, "the last riff of the longest song ends where the song does")
+	s.start_from([])
 	s.place(0, 14, 3)
-	check(s.block_at(0, 12) == Vector3i(0, 12, 3) and s.block_at(0, 15) == s.block_at(0, 12), "a riff dropped near the end is pulled back onto the grid")
+	check(s.block_at(0, 12) == Vector3i(0, 12, 3) and s.block_at(0, 15) == s.block_at(0, 12), "a riff goes to the line it belongs on")
 	check(range(16).map(func(bar: int) -> int: return s.fit(bar, 3)) == [0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12], "a four-bar riff starts only where a phrase does")
 	check([5, 6, 7, 15].map(func(bar: int) -> int: return s.fit(bar, 2)) == [4, 6, 6, 14] and s.fit(7, 1) == 7, "a two-bar riff starts on every second bar, and a one-bar riff on any")
 	var older := Song.new(s.riff_bars)
@@ -79,10 +82,11 @@ func _initialize() -> void:
 	var sound := true
 	for i in 3000:
 		match rng.randi_range(0, 5):
-			0: s.erase_at(rng.randi_range(0, Song.TRACKS - 1), rng.randi_range(0, 15))
+			0: s.erase_at(rng.randi_range(0, Song.TRACKS - 1), rng.randi_range(0, 40))
 			1: s.undo()
 			2: s.redo()
-			_: s.place(rng.randi_range(0, Song.TRACKS - 1), rng.randi_range(0, 15), [1, 2, 3, slow][rng.randi_range(0, 3)])
+			_: s.place(rng.randi_range(0, Song.TRACKS - 1), rng.randi_range(0, 40), [1, 2, 3, slow][rng.randi_range(0, 3)])
+		sound = sound and agrees(s)
 		var used := {}
 		for b in s.blocks:
 			for bar in range(b.y, b.y + s.length(b.z)):
@@ -92,6 +96,17 @@ func _initialize() -> void:
 	check(sound, "3000 random edits never overlap, overhang or land off their lines")
 	print("\n%s" % ("FAILED: %d" % _failed if _failed else "all passed"))
 	quit(1 if _failed else 0)
+
+
+## What is kept about the song is what its blocks say.
+static func agrees(s: Song) -> bool:
+	var fresh := s.with_blocks(s.blocks)
+	if fresh.cells != s.cells or fresh.loop_bars() != s.loop_bars():
+		return false
+	for t in Song.TRACKS:
+		if fresh.main_riff(t) != s.main_riff(t) or fresh.riffs_on(t) != s.riffs_on(t) or fresh.sort_on(t) != s.sort_on(t):
+			return false
+	return true
 
 
 ## Riffs 1 and 2 are two-bar drums, 3 and 4 four-bar basses, 5 a two-bar bass.

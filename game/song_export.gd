@@ -9,6 +9,8 @@ var muted: Array[bool]
 var volumes: Array[int]
 var leads: Array[bool]
 var sounds: Dictionary ## id -> Sounds.Sound
+var progress := 0.0 ## 0 to 1; for another thread to read
+var stopped := false ## for another thread to set: nothing is kept
 
 
 func _init(from: Song, its_muted: Array[bool], its_volumes: Array[int], its_leads: Array[bool], its_sounds := {}) -> void:
@@ -23,22 +25,13 @@ func _init(from: Song, its_muted: Array[bool], its_volumes: Array[int], its_lead
 
 ## Gives an engine every block and lead-in of a song.
 static func tell(engine: RiffEngine, what: Song, its_leads: Array[bool]) -> void:
+	var into := PackedInt32Array() # like Song.cells: the riff that leads in during each bar
+	into.resize(what.cells.size())
 	for track in Song.TRACKS:
-		for bar in Song.BARS:
-			var b := what.block_at(track, bar)
-			engine.set_cell(track, bar, b.z, 0 if b == Song.NONE else bar - b.y)
-	tell_leads(engine, what, its_leads)
-	engine.set_loop_bars(what.loop_bars())
-
-
-static func tell_leads(engine: RiffEngine, what: Song, its_leads: Array[bool]) -> void:
-	for track in Song.TRACKS:
-		var into := {} # bar before -> riff
 		if its_leads[track]:
 			for b in what.lead_ins(track):
-				into[b.y - 1] = b.z
-		for bar in Song.BARS:
-			engine.set_lead(track, bar, into.get(bar, 0))
+				into[track * Song.BARS + b.y - 1] = b.z
+	engine.set_song(what.cells, into, what.loop_bars())
 
 
 ## Squared, so the slider feels even to the ear.
@@ -50,7 +43,7 @@ static func gain(percent: int) -> float:
 func tracks() -> Array[int]:
 	var found: Array[int] = []
 	for t in Song.TRACKS:
-		if not muted[t] and volumes[t] > 0 and song.blocks.any(func(b: Vector3i) -> bool: return b.x == t):
+		if not muted[t] and volumes[t] > 0 and song.main_riff(t):
 			found.append(t)
 	return found
 
@@ -85,9 +78,48 @@ func write(paths: Dictionary) -> String:
 	for t in Song.TRACKS:
 		engine.set_muted(t, muted[t])
 		engine.set_volume(t, gain(volumes[t]))
-	var sounds := engine.record(PackedInt32Array(paths.keys()))
-	for i in paths.size():
-		var path: String = paths.values()[i]
-		if i >= sounds.size() or sounds[i].is_empty() or not SongFile.write_bytes(path, sounds[i]):
-			return path
-	return ""
+	return _write(engine, paths)
+
+
+## Each file is written beside its place, and moved there once all of them are complete.
+func _write(engine: RiffEngine, paths: Dictionary) -> String:
+	var files: Array[FileAccess] = []
+	var failed := ""
+	for path: String in paths.values():
+		files.append(FileAccess.open(path + ".saving", FileAccess.WRITE))
+		if files[-1] == null and not failed:
+			failed = path
+	if not failed and not engine.record():
+		failed = paths.values()[0]
+	if not failed:
+		progress = 0.0
+		while progress < 0.5 and not stopped:
+			progress = engine.record_listen() * 0.5
+		if stopped:
+			failed = paths.values()[0]
+		var size := engine.record_size()
+		for i in paths.size():
+			if failed or not engine.record_has(paths.keys()[i]) or not files[i].store_buffer(engine.record_head()):
+				failed = failed if failed else paths.values()[i]
+		while not failed:
+			if stopped:
+				failed = paths.values()[0]
+				break
+			var parts := engine.record_next(PackedInt32Array(paths.keys()))
+			if parts.is_empty():
+				break
+			for i in parts.size():
+				if not files[i].store_buffer(parts[i]):
+					failed = paths.values()[i]
+			progress = 0.5 + 0.5 * files[0].get_position() / size
+		for i in files.size():
+			files[i].flush()
+			if files[i].get_length() != size and not failed:
+				failed = paths.values()[i]
+	files.clear() # closes them
+	for path: String in paths.values():
+		if not failed and DirAccess.rename_absolute(path + ".saving", path) != OK:
+			failed = path
+		if FileAccess.file_exists(path + ".saving") and failed:
+			DirAccess.remove_absolute(path + ".saving")
+	return failed

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Plays the real game with real input events and checks what is heard and stored.
 ## tests/play.ps1 runs its parts side by side; --resolution WxH tries other sizes.
-## Run: godot --path game --audio-driver Dummy --script tests/playtest.gd -- <screenshot folder> [basics|views|files|sounds|swaps]
+## Run: godot --path game --audio-driver Dummy --script tests/playtest.gd -- <screenshot folder> [basics|views|files|sounds|swaps|long]
 
 var _failed := 0
 var _shots := ""
@@ -587,10 +587,100 @@ func _run() -> void:
 	if part in ["", "swaps"]:
 		await _swaps_and_matches(cell, tile)
 		await _three_in_a_bar(cell, tile)
+	if part in ["", "long"]:
+		song.start_from(blocks.duplicate())
+		await _long_songs(cell, tile)
 	main.queue_free()
 	await frames(4)
 	print("FAILED: %d" % _failed if _failed else "all passed")
 	quit(_failed)
+
+
+## More than sixteen bars: getting there, painting there, and hearing it.
+func _long_songs(cell: Callable, tile: Callable) -> void:
+	var song: Song = main.song
+	var grid: GridView = main.grid
+	var map := func(bar: float) -> Vector2: return grid.global_position + grid.map_rect().position + Vector2(bar / grid.reach() * grid.map_rect().size.x, 6.0)
+	check(grid.first == 0 and grid.reach() == 32, "the strip below the grid has room to go on")
+	await move(map.call(4.0))
+	check(main._hint_key == "map", "and says what it is")
+
+	# Painting on past the right edge.
+	await key(KEY_SPACE)
+	await click(await tile.call(2))
+	await move(cell.call(0, 10))
+	await button(cell.call(0, 10), MOUSE_BUTTON_LEFT, true)
+	for bar in range(10, 16):
+		await move(cell.call(0, bar), MOUSE_BUTTON_MASK_LEFT)
+	await move(Vector2(grid.global_position.x + grid.size.x + 8.0, cell.call(0, 0).y), MOUSE_BUTTON_MASK_LEFT)
+	await seconds(1.5)
+	await button(_at, MOUSE_BUTTON_LEFT, false)
+	var painted := song.loop_bars()
+	check(grid.first > 4 and painted >= 20 and range(10, grid.first + 14).all(func(bar: int) -> bool: return song.block_at(0, bar).z == 2), "a stroke held at the edge goes on into new bars (to %d)" % painted)
+	await shot("long")
+	await key(KEY_Z, true)
+	check(song.loop_bars() == 16 and song.block_at(0, 20) == Song.NONE, "one undo takes it all back")
+
+	await key(KEY_HOME)
+	await move(cell.call(5, 3))
+	await wheel(3)
+	check(grid.first == 6, "the wheel moves along the song")
+	await wheel(-1)
+	await key(KEY_PAGEDOWN)
+	check(grid.first == 16, "Page Down goes a page on, but not further than there is room")
+	await click(cell.call(0, 18))
+	check(song.block_at(0, 18) == Vector3i(0, 18, 2) and song.loop_bars() == 20, "a click there paints there")
+	await key(KEY_HOME)
+	await key(KEY_Z, true)
+	check(grid.first == 16 and song.block_at(0, 18) == Song.NONE, "undoing something out of sight shows where it was")
+	await key(KEY_Y, true)
+	await move(map.call(20.0))
+	await button(map.call(20.0), MOUSE_BUTTON_LEFT, true)
+	await move(map.call(5.0), MOUSE_BUTTON_MASK_LEFT)
+	await button(map.call(5.0), MOUSE_BUTTON_LEFT, false)
+	check(grid.first == 1, "dragging the strip moves the view with it")
+
+	var drawn := func() -> Array:
+		var slowest := 0.0
+		var count := 0
+		var until := Time.get_ticks_msec() + 2500
+		var last := Time.get_ticks_usec()
+		while Time.get_ticks_msec() < until:
+			await process_frame
+			slowest = maxf(slowest, (Time.get_ticks_usec() - last) / 1000.0)
+			last = Time.get_ticks_usec()
+			count += 1
+		return [count, slowest]
+	await key(KEY_HOME)
+	var before: Array = await drawn.call()
+
+	# The longest song there can be, with every bar of every track in use.
+	var full: Array[Vector3i] = []
+	for t in Song.TRACKS:
+		for bar in range(0, Song.BARS, 2):
+			full.append(Vector3i(t, bar, 1 + (bar / 2 + t) % 3))
+	song.start_from(full)
+	await key(KEY_END)
+	check(grid.first == Song.BARS - Style.BARS_SHOWN and grid.reach() == Song.BARS, "the longest song has %d bars, and End goes to its last" % Song.BARS)
+	await click(cell.call(7, Song.BARS - 1), MOUSE_BUTTON_RIGHT)
+	check(song.block_at(7, Song.BARS - 1) == Song.NONE and song.blocks.size() == full.size() - 1, "where it can be edited like any other")
+	var t0 := Time.get_ticks_usec()
+	song.place(7, Song.BARS - 1, 1)
+	var edit := (Time.get_ticks_usec() - t0) / 1000.0
+	check(edit < 100.0, "an edit of a song with 4,096 blocks takes %.0f ms" % edit)
+
+	await click(grid.global_position + Vector2(Style.TRACK_HEADER + 15.5 * grid.bar_width(), 10.0))
+	await move(Vector2(4.0, 4.0))
+	await key(KEY_SPACE)
+	await seconds(0.3)
+	check(int(main.engine.get_position_bars()) == Song.BARS - 1 and await loudest(0.5) > -40.0, "its last bar is heard")
+	await shot("longest")
+	var after: Array = await drawn.call()
+	check(main.engine.get_position_bars() < 4.0 and grid.first == 0, "then it starts again, and the view follows the music there")
+	check(after[0] > before[0] * 0.6, "%d frames in 2.5 s, the slowest %.0f ms; %d and %.0f ms with a short song" % (after + before))
+	grid.scroll_to(200)
+	await seconds(0.5)
+	check(grid.first == 200, "but stays where it is put")
 
 
 func _basics(cell: Callable, tile: Callable) -> void:

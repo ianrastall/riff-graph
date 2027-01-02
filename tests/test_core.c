@@ -265,7 +265,7 @@ static void test_lead_in(void) {
     for (uint32_t i = 0; i < bar * 2u; ++i)
         off = fmaxf(off, fabsf(y[bar * 2u + i] - clipped(riff[i] + riff[body * 2u + i] + 0.1f * other[other_body * 2u + i])));
     CHECK(off < 1e-3f, "and the riff itself begins at full strength (off by %.5f)", off);
-    rg_set_lead(e, 7, 0, 999); rg_set_lead(e, 8, 0, LINE); rg_set_lead(e, 7, 16, LINE); rg_set_lead(e, -1, -1, LINE);
+    rg_set_lead(e, 7, 0, 999); rg_set_lead(e, 8, 0, LINE); rg_set_lead(e, 7, RG_BARS, LINE); rg_set_lead(e, -1, -1, LINE);
     free(x); free(y); free(riff); free(other);
     rg_destroy(e);
 
@@ -379,8 +379,8 @@ static void test_mute_and_bad_input(void) {
     rg_set_playing(e, 1);
     rg_render(e, x, bar);
     CHECK(peak_of(x + (size_t)(g_rate * 0.02) * 2u, bar) < 1e-5f, "a muted track is silent");
-    rg_set_cell(e, -1, 0, 1, 0); rg_set_cell(e, 0, 99, 1, 0); rg_set_cell(e, 0, 0, 77, 0); rg_set_cell(e, 0, 0, 1, 3);
-    rg_set_muted(e, 9, 1); rg_seek(e, -4); rg_seek(e, 16); rg_audition(e, -2); rg_set_loop_bars(e, 0); rg_set_loop_bars(e, 500);
+    rg_set_cell(e, -1, 0, 1, 0); rg_set_cell(e, 0, RG_BARS, 1, 0); rg_set_cell(e, 0, 0, 77, 0); rg_set_cell(e, 0, 0, 1, 3);
+    rg_set_muted(e, 9, 1); rg_seek(e, -4); rg_seek(e, RG_BARS); rg_audition(e, -2); rg_set_loop_bars(e, 0); rg_set_loop_bars(e, RG_BARS * 2);
     rg_render(e, x, bar);
     CHECK(peak_of(x, bar * 2u) < 1e-5f && !rg_get_riff(0) && !rg_get_riff(RG_RIFFS + 1), "out-of-range input is ignored");
     free(x);
@@ -751,12 +751,28 @@ static void test_room(void) {
 // --- Export ----------------------------------------------------------------
 static int32_t sample24(const uint8_t *p) { return (int32_t)((uint32_t)p[0] << 8 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 24) >> 8; }
 
-static uint8_t *wav_of(const rg_take *t, int32_t track) {
-    uint8_t *w = malloc(rg_take_bytes(t));
-    if (!w) exit(2);
-    rg_take_wav(t, track, w);
-    return w;
+typedef struct files { uint8_t *of[RG_TRACKS + 1]; size_t bytes; } files; // the last is the whole song
+
+static files files_of(rg_take *t) {
+    files f = {.bytes = rg_take_bytes(t)};
+    while (rg_take_listen(t) < 1.0) {}
+    for (int i = 0; i <= RG_TRACKS; ++i) {
+        if (i < RG_TRACKS && !rg_take_has(t, i)) continue;
+        f.of[i] = malloc(f.bytes);
+        if (!f.of[i]) exit(2);
+        rg_take_head(t, f.of[i]);
+    }
+    for (size_t at = RG_WAV_HEAD, n;; at += n) {
+        uint8_t *to[RG_TRACKS + 1];
+        for (int i = 0; i <= RG_TRACKS; ++i) to[i] = f.of[i] ? f.of[i] + at : NULL;
+        if (!(n = rg_take_next(t, to))) {
+            if (at != f.bytes) exit(2);
+            return f;
+        }
+    }
 }
+
+static void files_free(files *f) { for (int i = 0; i <= RG_TRACKS; ++i) free(f->of[i]); }
 
 static void export_song(rg_engine *e) {
     busy_song(e);
@@ -779,10 +795,11 @@ static void test_export(void) {
     rg_take *t = rg_record(e);
     CHECK(t && rg_take_bytes(t) == 44u + (size_t)samples * 3u, "a file is as long as the song and one more bar");
     if (!t) exit(2);
+    CHECK(!rg_take_has(t, RG_ALL_TRACKS) && rg_take_next(t, (uint8_t *[RG_TRACKS + 1]){0}) == 0, "nothing is written before its loudness is known");
+    files f = files_of(t);
     CHECK(rg_take_has(t, RG_ALL_TRACKS) && rg_take_has(t, 0) && !rg_take_has(t, 5) && !rg_take_has(t, 6) && !rg_take_has(t, 7) && !rg_take_has(t, 8) && !rg_take_has(t, -2),
           "muted, silent and empty tracks are left out");
-    uint8_t *all = wav_of(t, RG_ALL_TRACKS), *one[RG_TRACKS] = {0};
-    for (int i = 0; i < RG_TRACKS; ++i) if (rg_take_has(t, i)) one[i] = wav_of(t, i);
+    uint8_t *all = f.of[RG_TRACKS], **one = f.of;
     static const uint8_t head[] = {'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0};
     uint32_t riff, rate, data;
     memcpy(&riff, all + 4, 4); memcpy(&rate, all + 24, 4); memcpy(&data, all + 40, 4);
@@ -821,19 +838,48 @@ static void test_export(void) {
     for (uint32_t s = 2000; s < song * 2u; ++s) off = fmaxf(off, fabsf(x[s] - clipped((float)(sample24(all + 44 + (size_t)s * 3u) / 8388607.0 * scale))));
     CHECK(off < 1e-3f, "and is what you hear while playing, before the limiter (off by %.5f)", off);
 
-    rg_take *empty = rg_record(e);
-    CHECK(empty && !rg_take_has(empty, RG_ALL_TRACKS) && !rg_take_has(empty, 0), "an empty song gives nothing to hear");
-    rg_take_free(empty);
+    rg_take_free(t);
+    clock_t t0 = clock();
+    t = rg_record(e);
+    files again = files_of(t);
+    CHECK(!memcmp(all, again.of[RG_TRACKS], f.bytes), "the same song always gives the same file (%.0f s of it in %.2f s)", frames / g_rate, (double)(clock() - t0) / CLOCKS_PER_SEC);
+    rg_take_free(t);
 
-    const clock_t t0 = clock();
-    export_song(e);
-    rg_take *again = rg_record(e);
-    uint8_t *same = wav_of(again, RG_ALL_TRACKS);
-    CHECK(!memcmp(all, same, rg_take_bytes(t)), "the same song always gives the same file (%.0f s of it in %.2f s)", frames / g_rate, (double)(clock() - t0) / CLOCKS_PER_SEC);
-    rg_take_free(again); rg_take_free(t); rg_take_free(NULL);
-    free(same); free(all); free(x);
-    for (int i = 0; i < RG_TRACKS; ++i) free(one[i]);
+    for (int i = 0; i < RG_TRACKS; ++i)
+        for (int b = 0; b < RG_BARS; ++b) { rg_set_cell(e, i, b, 0, 0); rg_set_lead(e, i, b, 0); }
+    t = rg_record(e);
+    while (rg_take_listen(t) < 1.0) {}
+    CHECK(!rg_take_has(t, RG_ALL_TRACKS) && !rg_take_has(t, 0), "an empty song gives nothing to hear");
+    rg_take_free(t); rg_take_free(NULL);
+    files_free(&f); files_free(&again);
+    for (int b = 0; b < 2; ++b) rg_set_cell(e, 0, b, 1, b);
+    rg_set_playing(e, 1);
+    rg_render(e, x, 4096);
+    CHECK(peak_of(x, 8192) > 0.01f, "and the engine can still be played afterwards");
+    free(x);
     rg_destroy(e); rg_destroy(live);
+}
+
+static void test_long_song(void) {
+    rg_engine *e = new_engine();
+    const uint32_t bar = rg_frames_per_bar(e);
+    place(e, 7, RG_BARS - 4, 6);
+    place(e, 0, 0, 1);
+    rg_set_cell(e, 0, RG_BARS, 1, 0); // past the end
+    rg_set_loop_bars(e, RG_BARS + 5);
+    rg_seek(e, RG_BARS - 1);
+    rg_seek(e, RG_BARS);
+    rg_set_playing(e, 1);
+    float *x = frames_alloc(bar * 2u);
+    rg_render(e, x, bar / 2u);
+    rg_state s;
+    rg_read_state(e, &s);
+    CHECK(s.position_bars == RG_BARS - 0.5 && s.level[7] > 0.01f && s.level[0] == 0.0f, "a song can have %d bars, and its last one is heard", RG_BARS);
+    rg_render(e, x, bar);
+    rg_read_state(e, &s);
+    CHECK(s.position_bars == 0.5 && s.level[0] > 0.01f, "and then it starts again");
+    free(x);
+    rg_destroy(e);
 }
 
 // --- The user's own sounds ---------------------------------------------------
@@ -1090,6 +1136,7 @@ static void test_sounds(void) {
     rg_set_sound(e, ID, rg_fit(pcm, frames, rate, &four, g_rate));
     for (int b = 0; b < 4; ++b) rg_set_cell(e, 0, b, ID, b);
     rg_take *t = rg_record(e);
+    while (t && rg_take_listen(t) < 1.0) {}
     CHECK(t && rg_take_has(t, 0) && !rg_take_has(t, 1), "it is exported too");
     rg_take_free(t);
     free(x); free(y); free(pcm);
@@ -1220,7 +1267,7 @@ int main(int argc, char **argv) {
     if (!group || group == 4) test_odd_sample_rates();
     if (!group || group == 5) test_edits_do_not_click();
     if (!group || group == 6) test_preview_is_in_time();
-    if (!group || group == 7) { test_mute_and_bad_input(); test_volume(); }
+    if (!group || group == 7) { test_mute_and_bad_input(); test_volume(); test_long_song(); }
     if (!group || group == 8) { test_damaged_kit(); test_randomly_damaged_kits(0); }
     for (int q = 1; q < 8; ++q) // 20,000 in all
         if (!group || group == (q < 4 ? 11 : 16) + q) test_randomly_damaged_kits((uint32_t)q);

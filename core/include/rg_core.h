@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define RG_TRACKS 8
-#define RG_BARS 16
+#define RG_BARS 1024 // the longest song: 38 minutes in 4/4
 #define RG_RIFFS 122 // riff ids are 1..RG_RIFFS; 0 means "nothing"
 #define RG_BPM 108.0
 
@@ -135,17 +135,25 @@ void rg_profile_free(rg_profile *p);
 rg_match rg_match_of(const rg_profile *a, const rg_profile *b, float *why);
 
 // --- The song as a file ---
-// The arrangement once through, with its volumes, mutes and lead-ins, and one more bar to ring out.
-// Made with an engine that nothing else is using; the arrangement is gone from it afterwards.
+// The arrangement once through, with its volumes, mutes and lead-ins, and one more bar to ring out. It is made a piece at
+// a time, so the length of the song does not matter. Needs an engine that nothing else is using until the take is freed.
 typedef struct rg_take rg_take;
 #define RG_ALL_TRACKS (-1)
+#define RG_WAV_HEAD 44
+#define RG_PIECE 65536u // frames
+#define RG_PIECE_BYTES (RG_PIECE * 6u)
 rg_take *rg_record(rg_engine *e); // NULL if there is not enough memory
-void rg_take_free(rg_take *t);
+void rg_take_free(rg_take *t);    // before the engine
+// First the whole song is heard, to know how loud it gets: to be called until it gives 1. Before that, how far it is.
+double rg_take_listen(rg_take *t);
 int rg_take_has(const rg_take *t, int32_t track); // whether there is anything to hear
-// The size of every WAV file of this take, and the file itself: 24-bit stereo, free of any limiting.
+// The size of every WAV file of this take, how each begins, and then its parts: 24-bit stereo, free of any limiting.
 // All tracks have the same gain, so together they are the same as RG_ALL_TRACKS.
 size_t rg_take_bytes(const rg_take *t);
-void rg_take_wav(const rg_take *t, int32_t track, uint8_t *out);
+void rg_take_head(const rg_take *t, uint8_t out[RG_WAV_HEAD]);
+// Writes up to RG_PIECE_BYTES for each track that has room for them in `out`; the last place is for the whole song.
+// Gives the number of bytes in each, and 0 after the end.
+size_t rg_take_next(rg_take *t, uint8_t *const out[RG_TRACKS + 1]);
 
 #ifdef __cplusplus
 }

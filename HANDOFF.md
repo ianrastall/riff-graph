@@ -1,8 +1,8 @@
 # Riff Graph 0.3.0 – handoff
 
-1 January 2027. Game, sound engine, song files, installer; 0.1.1 adds recovery of unsaved work. 0.2.0 adds 16 riffs (33 to 48) on recordings not used before. Published at <https://github.com/ianrastall/riff-graph>.
+2 January 2027. Game, sound engine, song files, installer; 0.1.1 adds recovery of unsaved work. 0.2.0 adds 16 riffs (33 to 48) on recordings not used before. Published at <https://github.com/ianrastall/riff-graph>.
 
-**On the way to 0.3.0** (branch `eight-tracks`): done and not yet released: eight tracks; riffs that snap to multiples of their own length; eight families with a tray that shows one at a time; 22 more riffs (49 to 70); lead-ins; half time; the balance window; assembly for the inner loops; export as WAV; the user's own sounds; 52 more riffs (71 to 122), 21 of them drums in 4/4 and 31 in 3/4; songs in 3/4; tracks that hold one family; swapping a riff everywhere on its track; colours for what goes together; one calculated room for everything. To release: the author listens first, then the picture in `docs/`. The version is already 0.3.0, and since 1 January 2027 an unpublished 0.3.0 is installed on the author's computer, so that it can be listened to; the published one must be installed over it. That copy was last updated on 2 January 2027 and has everything listed here.
+**0.3.0** adds eight tracks, each for one of eight families; 74 riffs (49 to 122), 31 of them in 3/4; songs in 3/4; riffs that snap to multiples of their own length; lead-ins; half time; the balance window; swapping a riff everywhere on its track; colours for what goes together; the user's own sounds; export as WAV; one calculated room for everything; and assembly for the inner loops.
 
 ## How it fits together
 
@@ -77,7 +77,7 @@ The last two use real windows on a desktop of their own, so nothing appears on t
 
 ## Known gaps
 
-- Nobody has listened to riffs 49 to 122, lead-ins or half time yet: they were checked by measurement only.
+- Riffs 49 to 122, lead-ins and half time were checked by measurement. The author has listened to the whole, but not reported on each of them.
 - `riff_kit.bin` is 64 MB. GitHub warns above 50 and refuses above 100.
 - While playing, the engine ends in a soft limiter, and full songs reach it (distortion about -26 dB). Exported files do without, so they can sound a little quieter than the game.
 - Recovery was tried by killing the game, not with a real shutdown of Windows or a power cut. The last second of work can be lost.

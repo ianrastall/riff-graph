@@ -48,6 +48,10 @@ func _initialize() -> void:
 	var stream := AudioStreamWAV.load_from_buffer(bytes)
 	check(stream != null and absf(stream.get_length() - 5 * 16 * 6667 / 48000.0) < 0.001 and stream.stereo, "that Godot's own reader understands")
 
+	var dry := folder.path_join("dry.wav")
+	check(SongExport.new(work.song, muted, volumes, Song.all_off(), {}, 0).write({RiffEngine.ALL_TRACKS: dry}) == "" and FileAccess.get_file_as_bytes(dry) != bytes, "a song with no room around it is another sound")
+	DirAccess.remove_absolute(dry)
+
 	var alone := SongExport.new(song, muted, volumes, Song.all_off())
 	check(alone.tracks().is_empty(), "an empty song has nothing to export")
 	check(work.write({0: folder.path_join("nowhere/x.wav")}) == folder.path_join("nowhere/x.wav"), "a file that cannot be written is named")

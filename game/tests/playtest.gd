@@ -142,6 +142,7 @@ func _song_files(cell: Callable) -> void:
 	main.toggle_mute(1)
 	main.toggle_lead(3)
 	main.set_volume(2, 40)
+	main.set_room(60)
 	pick[0] = folder.path_join("First") # no extension, as a player might type it
 	await press.call(main.save_button)
 	check(FileAccess.file_exists(folder.path_join("First.riffgraph")) and not main.is_unsaved(), "Save writes the song")
@@ -171,7 +172,7 @@ func _song_files(cell: Callable) -> void:
 	check(not main.is_unsaved(), "and putting it back clears the mark")
 
 	await press.call(main.new_button)
-	check(song.blocks.is_empty() and main.grid.volumes == Song.full_volumes() and not main.grid.muted[1] and not main.grid.leads[3] and main.song_name() == "Untitled" and not song.can_undo(), "New starts an empty song")
+	check(song.blocks.is_empty() and main.grid.volumes == Song.full_volumes() and not main.grid.muted[1] and not main.grid.leads[3] and main.room.percent == 100 and main.song_name() == "Untitled" and not song.can_undo(), "New starts an empty song")
 	check(not question.visible and not main.is_unsaved(), "an empty song is never worth asking about")
 	main.set_brush(3)
 	await click(cell.call(0, 4))
@@ -191,7 +192,7 @@ func _song_files(cell: Callable) -> void:
 	await press.call(question.buttons[1])
 	var now := song.blocks.duplicate()
 	now.sort()
-	check(now == first and main.grid.muted[1] and main.grid.leads[3] and main.grid.volumes == [100, 100, 40, 100, 100, 100, 100, 100] and main.song_name() == "First", "Open brings back every block, mute, lead-in and volume")
+	check(now == first and main.grid.muted[1] and main.grid.leads[3] and main.grid.volumes == [100, 100, 40, 100, 100, 100, 100, 100] and main.room.percent == 60 and main.song_name() == "First", "Open brings back every block, mute, lead-in and volume, and the room")
 	check(SongFile.read(folder.path_join("Second.riffgraph"), song.riff_bars).blocks.size() == 1, "Don't save leaves the other file as it was")
 	await seconds(0.5)
 	check(await loudest(1.5) > -30.0, "and it plays")
@@ -818,6 +819,20 @@ func _basics(cell: Callable, tile: Callable) -> void:
 	main.set_brush(6)
 	await key(KEY_H)
 	check(main.brush == 6, "a four-bar riff has no half time")
+
+	# The room around it all.
+	var room: RoomSlider = main.room
+	check(room.percent == 100, "the room is as it is")
+	await move(room.global_position + room.knob())
+	check(main.hint.text.begins_with("How much of the room"), "its slider explains itself")
+	await shot("room")
+	await button(_at, MOUSE_BUTTON_LEFT, true)
+	await move(room.global_position + Vector2(RoomSlider.LEFT - 10.0, 12.0), MOUSE_BUTTON_MASK_LEFT)
+	await button(_at, MOUSE_BUTTON_LEFT, false)
+	check(room.percent == 0 and main.is_unsaved(), "it can be dragged down to nothing")
+	await wheel(-2)
+	check(room.percent == 10, "the wheel turns it up")
+	main.set_room(100)
 
 	# Double time: any riff, in half the bars.
 	var fast := 3 + Song.DOUBLE_TIME

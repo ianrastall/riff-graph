@@ -8,16 +8,17 @@ const HINTS := {
 	"cell": "Click or drag to paint. Right-click erases.",
 	"block": "Click to replace. Right-click erases.",
 	"empty_hand": "Pick a riff below, or click a block to copy it.",
+	"room": "How much of the room is heard around everything.",
 	"ruler": "Click to jump to this bar.",
-	"map": "The whole song: drag to move along it. The mouse wheel, Page Up and Page Down do too.",
+	"map": "The whole song: drag to move along it, or use the wheel.",
 	"track": "Click to mute or unmute this track (or press 1 to 8).",
 	"volume": "Drag to set this track's volume, or scroll.",
 	"swap": "Swap one riff of this track for another, everywhere at once.",
-	"beats": "The time signature: click for a song with three or four beats in a bar.",
+	"beats": "Click for a song with three or four beats in a bar.",
 	"lead": "Lead-ins: a riff's last beats run into its first block here.",
-	"adjust": "Click to choose the part of the recording that is used, its tempo and its key.",
+	"adjust": "Click to choose its part, tempo and key.",
 	"add": "Click to add a WAV, MP3, FLAC or M4A file of your own.",
-	"half": "Half time: the same hits, twice as far apart (or press H).",
+	"half": "Half time: half as fast, in twice the bars (or press H).",
 	"double": "Double time: twice as fast, in half the bars (or press D).",
 	"family": "Click to see these riffs.",
 }
@@ -36,6 +37,7 @@ var tray := Tray.new()
 var hint := Label.new()
 var title := Label.new()
 var song_label := Label.new()
+var room := RoomSlider.new()
 var question := Question.new(_button)
 var balance := Balance.new(_button)
 var sounds: Sounds
@@ -120,6 +122,9 @@ func _ready() -> void:
 	export_button = _button("Export", export_song, "Make sound files of this song (Ctrl+E)")
 	for b: Button in [play_button, undo_button, redo_button, clear_button, balance_button, new_button, open_button, save_button, export_button]:
 		add_child(b)
+	room.changed.connect(set_room)
+	room.pointed.connect(func(inside: bool) -> void: _hint("room" if inside else ""))
+	add_child(room)
 	add_child(balance)
 	add_child(sound_window)
 	add_child(question)
@@ -206,7 +211,7 @@ func _ready() -> void:
 	if lost.has("error"):
 		question.ask("Unsaved work from last time can't be brought back: %s" % lost.error, ["OK"])
 	elif not lost.is_empty():
-		_start(lost.path, lost.blocks, lost.muted, lost.volumes, lost.leads, lost.sounds, lost.beats)
+		_start(lost.path, lost.blocks, lost.muted, lost.volumes, lost.leads, lost.sounds, lost.beats, lost.room)
 		_saved = [] # so it counts as unsaved, as it was
 		_show_name()
 		_notice("Brought back unsaved work on \"%s\"" % song_name(), 8000)
@@ -330,7 +335,7 @@ func is_unsaved() -> bool:
 func _work() -> Array:
 	var blocks := song.blocks.duplicate()
 	blocks.sort()
-	return [blocks, grid.volumes.duplicate(), grid.leads.duplicate(), sounds.settings(), song.beats]
+	return [blocks, grid.volumes.duplicate(), grid.leads.duplicate(), sounds.settings(), song.beats, room.percent]
 
 
 func new_song() -> void:
@@ -364,7 +369,7 @@ func open_path(path: String) -> void:
 	if found.has("error"):
 		question.ask("\"%s\" can't be opened: %s" % [path.get_file(), found.error], ["OK"])
 		return
-	_start(path, found.blocks, found.muted, found.volumes, found.leads, found.sounds, found.beats)
+	_start(path, found.blocks, found.muted, found.volumes, found.leads, found.sounds, found.beats, found.room)
 	_notice("Opened %s" % song_name())
 
 
@@ -419,7 +424,7 @@ func export_song() -> void:
 	if _exporting >= 0:
 		return
 	song.end_edit()
-	var work := SongExport.new(song, grid.muted, grid.volumes, grid.leads, sounds.all)
+	var work := SongExport.new(song, grid.muted, grid.volumes, grid.leads, sounds.all, room.percent)
 	if work.tracks().is_empty():
 		question.ask("There is nothing to export: no track with riffs can be heard.", ["OK"])
 		return
@@ -459,7 +464,7 @@ func _exported(failed: String, paths: Dictionary) -> void:
 		question.ask(words, ["OK"])
 
 
-func _start(path: String, blocks: Array[Vector3i], muted: Array[bool], volumes: Array[int], leads: Array[bool], its_sounds: Dictionary, beats := 4) -> void:
+func _start(path: String, blocks: Array[Vector3i], muted: Array[bool], volumes: Array[int], leads: Array[bool], its_sounds: Dictionary, beats := 4, its_room := Song.ROOM) -> void:
 	sound_window.close()
 	end_swap()
 	if Sounds.is_id(brush):
@@ -473,6 +478,7 @@ func _start(path: String, blocks: Array[Vector3i], muted: Array[bool], volumes: 
 	song.start_from(blocks)
 	engine.seek_bar(0)
 	grid.first = 0
+	set_room(its_room)
 	for track in Song.TRACKS:
 		set_volume(track, volumes[track])
 		if grid.muted[track] != muted[track]:
@@ -481,7 +487,7 @@ func _start(path: String, blocks: Array[Vector3i], muted: Array[bool], volumes: 
 
 
 func _file_bytes() -> PackedByteArray:
-	return SongFile.to_bytes(song.blocks, grid.muted, grid.volumes, grid.leads, _riffs, sounds.all, song.beats)
+	return SongFile.to_bytes(song.blocks, grid.muted, grid.volumes, grid.leads, _riffs, sounds.all, song.beats, room.percent)
 
 
 func _mark_saved(path: String) -> void:
@@ -551,7 +557,7 @@ func _choose_file(what: String, then: Callable) -> void:
 func change_beats() -> void:
 	var beats := 7 - song.beats
 	if song.blocks.is_empty() and sounds.all.is_empty():
-		_start(_path, [], grid.muted.duplicate(), grid.volumes.duplicate(), grid.leads.duplicate(), {}, beats)
+		_start(_path, [], grid.muted.duplicate(), grid.volumes.duplicate(), grid.leads.duplicate(), {}, beats, room.percent)
 		if _path:
 			_saved = [] # the file has the other time signature
 			_show_name()
@@ -574,6 +580,7 @@ func _set_beats(beats: int) -> void:
 	for track in Song.TRACKS:
 		engine.set_muted(track, grid.muted[track])
 		engine.set_volume(track, SongExport.gain(grid.volumes[track]))
+	engine.set_room(room.percent / 100.0)
 	engine.set_playing(playing)
 	_player.play()
 
@@ -801,6 +808,12 @@ func set_volume(track: int, percent: int) -> void:
 	_show_name()
 
 
+func set_room(percent: int) -> void:
+	room.show_percent(percent)
+	engine.set_room(percent / 100.0)
+	_show_name()
+
+
 func toggle_lead(track: int) -> void:
 	grid.leads[track] = not grid.leads[track]
 	SongExport.tell(engine, song, grid.leads)
@@ -931,9 +944,10 @@ func _layout() -> void:
 		b.size = Vector2(wide, 36.0)
 		x -= 16.0 if b == new_button else 5.0
 	song_label.position = Vector2(m + 2.0, 50.0)
-	song_label.size = Vector2(w * 0.5, 18.0)
-	hint.position = Vector2(m + 184.0, 20.0)
-	hint.size = Vector2(x - hint.position.x - 16.0, 36.0)
+	song_label.size = Vector2(174.0, 18.0)
+	room.position = Vector2(m + 184.0, 20.0)
+	hint.position = Vector2(m + 184.0, 47.0)
+	hint.size = Vector2(x - hint.position.x - 12.0, 22.0)
 
 	# The tray shows all riffs of a family at once, as long as that leaves room for the rest. The grid grows with the
 	# window; the stage takes what is left.

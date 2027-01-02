@@ -103,6 +103,10 @@ func _initialize() -> void:
 	var t1 := Time.get_ticks_msec()
 	check(full_text.length() < SongFile.BIGGEST and SongFile.parse(full_text, BARS).get("blocks") == full, "the fullest song there can be fits: %d KB, %d ms to write and %d ms to read" % [full_text.length() / 1024, t1 - t0, Time.get_ticks_msec() - t1])
 
+	var dry := SongFile.to_text(blocks, off, Song.full_volumes(), off, RIFFS, {}, 4, 35)
+	check('"version": 4' in dry and '"room": 35' in dry and SongFile.parse(dry, BARS).get("room") == 35 and back.room == Song.ROOM and not "room" in text, "how much of the room there is, is kept")
+	check(SongFile.parse(dry.replace('"room": 35', '"room": 201'), BARS).has("error") and SongFile.parse(dry.replace('"room": 35', '"room": "big"'), BARS).has("error"), "but only what can be")
+
 	# Random damage is either refused or still a legal song; it never crashes.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3

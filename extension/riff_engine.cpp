@@ -118,6 +118,7 @@ void RiffEngine::set_lead(int32_t track, int32_t bar, int32_t riff) { NEED_ENGIN
 void RiffEngine::set_loop_bars(int32_t bars) { NEED_ENGINE_VOID(); rg_set_loop_bars(engine_.get(), bars); }
 void RiffEngine::set_muted(int32_t track, bool muted) { NEED_ENGINE_VOID(); rg_set_muted(engine_.get(), track, muted); }
 void RiffEngine::set_volume(int32_t track, double gain) { NEED_ENGINE_VOID(); rg_set_volume(engine_.get(), track, static_cast<float>(gain)); }
+void RiffEngine::set_room(double amount) { NEED_ENGINE_VOID(); rg_set_room(engine_.get(), static_cast<float>(amount)); }
 void RiffEngine::set_playing(bool playing) { NEED_ENGINE_VOID(); rg_set_playing(engine_.get(), playing); }
 void RiffEngine::seek_bar(int32_t bar) { NEED_ENGINE_VOID(); rg_seek(engine_.get(), bar); }
 void RiffEngine::audition(int32_t riff) { NEED_ENGINE_VOID(); rg_audition(engine_.get(), riff); }
@@ -217,6 +218,7 @@ void RiffEngine::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_riff_shape", "riff", "count"), &RiffEngine::get_riff_shape);
     ClassDB::bind_method(D_METHOD("set_cell", "track", "bar", "riff", "bar_in_riff"), &RiffEngine::set_cell);
     BIND_CONSTANT(HALF_TIME);
+    ClassDB::bind_method(D_METHOD("set_room", "amount"), &RiffEngine::set_room);
     BIND_CONSTANT(DOUBLE_TIME);
     ClassDB::bind_method(D_METHOD("get_match", "riff", "others"), &RiffEngine::get_match);
     ClassDB::bind_method(D_METHOD("set_sound", "id", "sound"), &RiffEngine::set_sound);

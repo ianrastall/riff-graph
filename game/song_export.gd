@@ -8,12 +8,14 @@ var song: Song ## a copy
 var muted: Array[bool]
 var volumes: Array[int]
 var leads: Array[bool]
+var room: int
 var sounds: Dictionary ## id -> Sounds.Sound
 var progress := 0.0 ## 0 to 1; for another thread to read
 var stopped := false ## for another thread to set: nothing is kept
 
 
-func _init(from: Song, its_muted: Array[bool], its_volumes: Array[int], its_leads: Array[bool], its_sounds := {}) -> void:
+func _init(from: Song, its_muted: Array[bool], its_volumes: Array[int], its_leads: Array[bool], its_sounds := {}, its_room := Song.ROOM) -> void:
+	room = its_room
 	song = from.with_blocks(from.blocks)
 	muted = its_muted.duplicate()
 	volumes = its_volumes.duplicate()
@@ -75,6 +77,7 @@ func write(paths: Dictionary) -> String:
 	if not Sounds.give(sounds, engine, RATE):
 		return paths.values()[0]
 	tell(engine, song, leads)
+	engine.set_room(room / 100.0)
 	for t in Song.TRACKS:
 		engine.set_muted(t, muted[t])
 		engine.set_volume(t, gain(volumes[t]))

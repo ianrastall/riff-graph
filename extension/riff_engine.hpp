@@ -67,6 +67,7 @@ public:
     void set_loop_bars(int32_t bars);
     void set_muted(int32_t track, bool muted);
     void set_volume(int32_t track, double gain);
+    void set_room(double amount); // 1 as the room is, 0 to 2
     void set_playing(bool playing);
     void seek_bar(int32_t bar);
     void audition(int32_t riff);

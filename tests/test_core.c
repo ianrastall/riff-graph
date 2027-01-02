@@ -461,20 +461,28 @@ static void test_odd_sample_rates(void) {
     CHECK(fine, "an impossible sample rate falls back to 48000");
 }
 
+// Seconds that this thread has really had the processor: other tests may be using it at the same time.
+static double worked(void) {
+#ifdef _WIN32
+    FILETIME made, gone, kernel, user;
+    GetThreadTimes(GetCurrentThread(), &made, &gone, &kernel, &user);
+    return (double)(((uint64_t)kernel.dwHighDateTime + user.dwHighDateTime) * 4294967296.0 + kernel.dwLowDateTime + user.dwLowDateTime) * 1e-7;
+#else
+    return (double)clock() / CLOCKS_PER_SEC;
+#endif
+}
+
 static void test_speed(void) {
     clock_t t0 = clock();
     rg_engine *e = new_engine();
     const double build = (double)(clock() - t0) / CLOCKS_PER_SEC;
     busy_song(e);
     rg_audition(e, 9);
-    const uint32_t n = (uint32_t)g_rate * 5u;
+    const uint32_t n = (uint32_t)g_rate * 60u;
     float *x = frames_alloc(512);
-    double cpu = 1e9; // the best of several stretches: other tests may be taking the processor at the same time
-    for (int stretch = 0; stretch < 12; ++stretch) {
-        t0 = clock();
-        for (uint32_t i = 0; i < n; i += 512u) rg_render(e, x, 512u);
-        cpu = fmin(cpu, (double)(clock() - t0) / CLOCKS_PER_SEC / 5.0);
-    }
+    const double before = worked();
+    for (uint32_t i = 0; i < n; i += 512u) rg_render(e, x, 512u);
+    const double cpu = (worked() - before) / 60.0;
     CHECK(cpu < 0.05, "mixing uses %.2f%% of one core; riffs take %.2f s to build", cpu * 100.0, build);
     free(x);
     rg_destroy(e);

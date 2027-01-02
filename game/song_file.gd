@@ -3,7 +3,7 @@ class_name SongFile
 ## A file is checked completely before any of it is used.
 
 const EXTENSION := "riffgraph"
-const VERSION := 4 ## 4: longer than 16 bars, or with riffs in double time. 3: with sounds of the player's own; their recordings follow the text, after a zero byte; or in three
+const VERSION := 4 ## 4: longer than 16 bars, or with riffs in double time, or with more or less of the room. 3: with sounds of the player's own; their recordings follow the text, after a zero byte; or in three
 const SPEED_WORDS := {0: "", Song.HALF_TIME: ' "half_time": true,', Song.DOUBLE_TIME: ' "double_time": true,'}
 const FIRST_BARS := 16 ## before version 4
 const FIRST_TRACKS := 4 ## version 1 had this many
@@ -11,14 +11,14 @@ const BIGGEST := 1 << 22 ## bytes of text; the longest song, full of short riffs
 const BIGGEST_SOUNDS := 1 << 28
 
 
-static func to_text(blocks: Array[Vector3i], muted: Array[bool], volumes: Array[int], leads: Array[bool], riffs: Array, sounds := {}, beats := 4) -> String:
+static func to_text(blocks: Array[Vector3i], muted: Array[bool], volumes: Array[int], leads: Array[bool], riffs: Array, sounds := {}, beats := 4, room := Song.ROOM) -> String:
 	var sorted := blocks.duplicate()
 	sorted.sort() # by track, then bar: the same song always gives the same text
 	var lines := PackedStringArray()
 	var old := not leads.has(true)
-	var long := false
+	var newest := room != Song.ROOM
 	for b in sorted:
-		long = long or b.y >= FIRST_BARS or Song.speed_of(b.z) == Song.DOUBLE_TIME
+		newest = newest or b.y >= FIRST_BARS or Song.speed_of(b.z) == Song.DOUBLE_TIME
 		# The number is what counts; the name is there for people reading the file.
 		var id := Song.plain(b.z)
 		if sounds.has(id):
@@ -29,26 +29,27 @@ static func to_text(blocks: Array[Vector3i], muted: Array[bool], volumes: Array[
 	# A song that uses nothing newer stays a version 1 file, which older games open too.
 	for t in range(FIRST_TRACKS, Song.TRACKS):
 		old = old and not muted[t] and volumes[t] == 100
-	old = old and sounds.is_empty() and beats == 4 and not long
+	old = old and sounds.is_empty() and beats == 4 and not newest
 	var recordings := PackedStringArray()
 	for id: int in sounds:
 		recordings.append(Sounds.to_line(id, sounds[id]))
 	var count := FIRST_TRACKS if old else Song.TRACKS
-	return '{\n  "app": "Riff Graph",\n  "version": %d,\n  "muted": %s,\n  "volume": %s,%s%s%s\n  "blocks": [\n%s\n  ]\n}\n' % [
-		1 if old else (4 if long else (2 if sounds.is_empty() and beats == 4 else 3)), JSON.stringify(muted.slice(0, count)), JSON.stringify(volumes.slice(0, count)),
+	return '{\n  "app": "Riff Graph",\n  "version": %d,\n  "muted": %s,\n  "volume": %s,%s%s%s%s\n  "blocks": [\n%s\n  ]\n}\n' % [
+		1 if old else (4 if newest else (2 if sounds.is_empty() and beats == 4 else 3)), JSON.stringify(muted.slice(0, count)), JSON.stringify(volumes.slice(0, count)),
 		"" if old else '\n  "lead_in": %s,' % JSON.stringify(leads),
 		"" if beats == 4 else '\n  "beats": %d,' % beats,
+		"" if room == Song.ROOM else '\n  "room": %d,' % room,
 		"" if sounds.is_empty() else '\n  "sounds": [\n%s\n  ],' % ",\n".join(recordings), ",\n".join(lines)]
 
 
 ## The whole file: the text, and the recordings of the player's sounds {id: Sounds.Sound}.
-static func to_bytes(blocks: Array[Vector3i], muted: Array[bool], volumes: Array[int], leads: Array[bool], riffs: Array, sounds: Dictionary, beats := 4) -> PackedByteArray:
+static func to_bytes(blocks: Array[Vector3i], muted: Array[bool], volumes: Array[int], leads: Array[bool], riffs: Array, sounds: Dictionary, beats := 4, room := Song.ROOM) -> PackedByteArray:
 	var kept := {}
 	var ids := sounds.keys()
 	ids.sort() # the same song always gives the same file
 	for id: int in ids:
 		kept[id] = Sounds.excerpt(sounds[id])
-	var bytes := to_text(blocks, muted, volumes, leads, riffs, kept, beats).to_utf8_buffer()
+	var bytes := to_text(blocks, muted, volumes, leads, riffs, kept, beats, room).to_utf8_buffer()
 	if not kept.is_empty():
 		bytes.append(0)
 		for s: Sounds.Sound in kept.values():
@@ -56,7 +57,7 @@ static func to_bytes(blocks: Array[Vector3i], muted: Array[bool], volumes: Array
 	return bytes
 
 
-## {"blocks", "muted", "volumes", "leads", "sounds", "beats"}, or {"error"} with words for the player.
+## {"blocks", "muted", "volumes", "leads", "sounds", "beats", "room"}, or {"error"} with words for the player.
 static func parse(text: String, riff_bars: PackedInt32Array, recordings := PackedByteArray()) -> Dictionary:
 	var damaged := {"error": "it is damaged, or is not a Riff Graph song."}
 	var json := JSON.new()
@@ -71,6 +72,11 @@ static func parse(text: String, riff_bars: PackedInt32Array, recordings := Packe
 	var last := FIRST_BARS if int(data.version) < 4 else Song.BARS
 	var sounds := {}
 	var beats := 4
+	var room := Song.ROOM
+	if int(data.version) >= 4:
+		if not whole(data.get("room", float(Song.ROOM)), 0, Song.MOST_ROOM):
+			return damaged
+		room = int(data.get("room", float(Song.ROOM)))
 	if int(data.version) >= 3:
 		if not whole(data.get("beats", 4.0), 3, 4):
 			return damaged
@@ -132,7 +138,7 @@ static func parse(text: String, riff_bars: PackedInt32Array, recordings := Packe
 				return damaged
 			used[Vector2i(block.x, bar)] = true
 		blocks.append(block)
-	return {"blocks": blocks, "muted": muted, "volumes": volumes, "leads": leads, "sounds": sounds, "beats": beats}
+	return {"blocks": blocks, "muted": muted, "volumes": volumes, "leads": leads, "sounds": sounds, "beats": beats, "room": room}
 
 
 static func read(path: String, riff_bars: PackedInt32Array) -> Dictionary:

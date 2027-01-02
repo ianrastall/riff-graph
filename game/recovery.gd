@@ -17,7 +17,7 @@ func _init(folder := "user://recovery") -> void:
 
 
 ## Takes a slot, by preference one with lost work. Gives {} if nothing was lost, what was lost as
-## {"path", "blocks", "muted", "volumes", "leads", "sounds"}, or {"error"} if it cannot be read.
+## SongFile.parse() gives it and with its "path", or {"error"} if it cannot be read.
 func start(riff_bars: PackedInt32Array) -> Dictionary:
 	DirAccess.make_dir_recursive_absolute(_folder)
 	for n in SLOTS:

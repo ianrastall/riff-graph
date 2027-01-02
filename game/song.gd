@@ -11,6 +11,8 @@ const HALF_TIME := 1024 ## added to the id of a two-bar riff, it lasts four: the
 const DOUBLE_TIME := 2048 ## added to the id of any riff, it lasts half as long
 const SPEEDS := [0, HALF_TIME, DOUBLE_TIME]
 const LOUDEST := 125 ## track volume in percent; 100 is as recorded
+const ROOM := 100 ## how much of the room is heard, in percent: as it is
+const MOST_ROOM := 200
 const NONE := Vector3i(-1, -1, 0)
 
 ## Blocks as (track, first bar, riff id). Never overlapping.

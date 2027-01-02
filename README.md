@@ -4,7 +4,7 @@ A calm little music toy for Windows: snap riffs onto graph paper and everything 
 
 ![A song in Riff Graph](docs/riff-graph.png)
 
-Inspired by the block grid of *MTV Music Generator* (PS1, 1999). There are 122 riffs, 91 in 4/4 and 31 in 3/4, in eight families (drums, bass, chords, lead, percussion, strings, winds and world), all written for this project and played on public-domain recordings of real instruments: nothing is synthesised. See [the sources](assets/samples/SOURCES.md).
+Inspired by the block grid of *MTV Music Generator* (PS1, 1999). There are 384 riffs in eight families (drums, bass, chords, lead, percussion, strings, winds and world), each with 36 in 4/4 and 12 in 3/4, all written for this project and played on public-domain recordings of real instruments: nothing is synthesised. See [the sources](assets/samples/SOURCES.md).
 
 ## Install
 
@@ -20,6 +20,9 @@ Download `RiffGraphSetup.exe` from the [latest release](https://github.com/ianra
 | Click a riff, then click or drag on the grid | paint it |
 | Drag a riff onto the grid | place one |
 | Click ½ on a two-bar riff, or H | play it in half time: the same hits twice as far apart, so it fills four bars |
+| Click ×2 on a riff, or D | play it in double time: twice as fast, in half the bars |
+| Scroll, or drag the strip below the grid; ← and →, Page Up and Page Down, Home and End | move through a long song |
+| Drag the Room slider | more or less reverberation, kept with the song |
 | Right-click or right-drag | erase |
 | Click the two arrows beside a track's name | swap one of its riffs for another, everywhere on that track |
 | Click 4/4 or 3/4 above the tracks | change the time signature (an empty song just changes; otherwise a new one is started) |
@@ -36,7 +39,9 @@ Download `RiffGraphSetup.exe` from the [latest release](https://github.com/ianra
 | Export, or Ctrl+E | make WAV files: the whole song, or one for each track |
 | Esc, then click a block | put the riff down, then copy that block's riff |
 
-A two-bar riff can start on every second bar, and a four-bar riff, or a two-bar riff in half time, only on the heavy lines, so everything stays in step. The song loops at the end of its last four-bar phrase.
+A song can have up to 1,024 bars, which is 38 minutes in 4/4. The grid shows sixteen at a time and follows the music.
+
+A riff starts on multiples of its own length: two bars on every second bar, four only on the heavy lines, and one bar (two in double time) anywhere, so everything stays in step. The song loops at the end of its last four-bar phrase.
 
 If the game or Windows ends before you could save, your song is back the next time you open Riff Graph.
 
@@ -64,7 +69,7 @@ The reverberation is in the files too, each track with its own.
 
 ## The room
 
-Everything is played in one room, your own sounds too: a wooden hall of 13 by 9 by 5 metres that rings for about a second. It is calculated, not recorded. Each family has its place in it: basses and drums are close, strings and winds farther back.
+Everything is played in one room, your own sounds too: a wooden hall of 13 by 9 by 5 metres that rings for about a second. It is calculated, not recorded. Each family has its place in it: basses and drums are close, strings and winds farther back. **Room** sets how much of its reverberation you hear, from none to twice the usual.
 
 ## Not in yet
 

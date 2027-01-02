@@ -733,9 +733,11 @@ func _basics(cell: Callable, tile: Callable) -> void:
 	check(main.playing and song.blocks.size() == 2, "opens on a beat that is already playing")
 	check(await loudest(1.0) > -30.0, "the beat is audible")
 	var a: float = main.engine.get_position_bars()
+	var began := Time.get_ticks_usec() # a timer would count frames, and end early after a long one
 	await seconds(3.0)
 	var moved: float = fposmod(main.engine.get_position_bars() - a, 4.0) * main.engine.get_seconds_per_bar()
-	check(absf(moved - 3.0) < 0.15, "the playhead keeps real time (%.2f s in 3 s)" % moved)
+	var took := (Time.get_ticks_usec() - began) / 1e6
+	check(took > 2.0 and absf(moved - took) < 0.2, "the playhead keeps real time (%.2f s in %.2f s)" % [moved, took]) # it moves in steps of 0.09 s here
 
 	await click(cell.call(1, 1))
 	check(song.block_at(1, 1) == Vector3i(1, 0, 6), "first click places the bass line in hand, from the start of the phrase")

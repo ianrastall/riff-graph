@@ -2,6 +2,7 @@
 #pragma once
 
 #include <memory>
+#include <unordered_map>
 
 #include <godot_cpp/classes/audio_frame.hpp>
 #include <godot_cpp/classes/audio_stream.hpp>
@@ -9,8 +10,11 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/vector3i.hpp>
 
 #include "rg_core.h"
+#include "riff_sound.hpp"
 
 // Shared by the stream and its playback, so the audio thread can never be left
 // holding a destroyed engine, whichever of the two Godot frees first.
@@ -38,15 +42,26 @@ class RiffEngine : public godot::AudioStream {
     GDCLASS(RiffEngine, godot::AudioStream)
 
 public:
-    // Renders the riffs, using the contents of riff_kit.bin. Call once, before playing.
-    bool setup(double mix_rate, const godot::PackedByteArray &kit);
+    // Renders the riffs with 3 or 4 beats in a bar, using the contents of riff_kit.bin. May be called again for another time
+    // signature: everything starts afresh, and what was playing has to be played anew.
+    bool setup(double mix_rate, const godot::PackedByteArray &kit, int32_t beats);
 
-    // Entry i describes riff i + 1: { name, family, bars }.
+    // Entry i describes riff i + 1: { name, family, bars, beats }.
     godot::Array get_riffs() const;
+    // HALF_TIME added to the id of a two-bar riff means the same riff at half the speed.
+    static constexpr int32_t HALF_TIME = RG_HALF_TIME;
     // Loudest sample in each of `count` equal slices, 0..1, for drawing.
     godot::PackedFloat32Array get_riff_shape(int32_t riff, int32_t count) const;
 
+    // Makes it riff `id`, one of RiffSound.MOST from RiffSound.FIRST_ID on; null takes that riff away. The sound cannot be given twice.
+    void set_sound(int32_t id, const godot::Ref<RiffSound> &sound);
+
+    // How well a riff goes with these others: the worst of them as (0 clashing .. 3 good, which one, 0 notes or 1 crowding).
+    // (3, 0, 0) if there are no others.
+    godot::Vector3i get_match(int32_t riff, const godot::PackedInt32Array &others);
+
     void set_cell(int32_t track, int32_t bar, int32_t riff, int32_t bar_in_riff);
+    void set_lead(int32_t track, int32_t bar, int32_t riff);
     void set_loop_bars(int32_t bars);
     void set_muted(int32_t track, bool muted);
     void set_volume(int32_t track, double gain);
@@ -54,8 +69,13 @@ public:
     void seek_bar(int32_t bar);
     void audition(int32_t riff);
 
+    // The song as WAV files, one for each of these tracks (from 0; ALL_TRACKS = the whole song); empty where
+    // there is nothing to hear. For an engine that is not playing; the song is gone from it afterwards.
+    static constexpr int32_t ALL_TRACKS = RG_ALL_TRACKS;
+    godot::Array record(const godot::PackedInt32Array &tracks);
+
     double get_position_bars() const;
-    godot::PackedFloat32Array get_levels() const; // 4 tracks, then low, mid, high
+    godot::PackedFloat32Array get_levels() const; // one per track, then low, mid, high
     double get_seconds_per_bar() const;
 
     godot::Ref<godot::AudioStreamPlayback> _instantiate_playback() const override;
@@ -66,5 +86,9 @@ protected:
     static void _bind_methods();
 
 private:
+    struct FreeProfile { void operator()(rg_profile *p) const { rg_profile_free(p); } };
+    std::unordered_map<int32_t, std::unique_ptr<rg_profile, FreeProfile>> profiles_;
+    const rg_profile *profile(int32_t riff);
+
     EnginePtr engine_;
 };

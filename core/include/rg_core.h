@@ -12,18 +12,22 @@
 extern "C" {
 #endif
 
-#define RG_TRACKS 4
+#define RG_TRACKS 8
 #define RG_BARS 16
-#define RG_RIFFS 48 // riff ids are 1..RG_RIFFS; 0 means "nothing"
-#define RG_STEPS_PER_BAR 16
+#define RG_RIFFS 122 // riff ids are 1..RG_RIFFS; 0 means "nothing"
 #define RG_BPM 108.0
 
-typedef enum rg_family { RG_DRUMS = 0, RG_BASS, RG_CHORDS, RG_LEAD } rg_family;
+// Added to the id of a two-bar riff: the same hits and notes, twice as far apart, so it lasts four bars.
+// Every function below that takes a riff takes these too, except rg_get_riff().
+#define RG_HALF_TIME 1024
+
+typedef enum rg_family { RG_DRUMS = 0, RG_BASS, RG_CHORDS, RG_LEAD, RG_PERCUSSION, RG_STRINGS, RG_WINDS, RG_WORLD } rg_family;
 
 typedef struct rg_riff_info {
     const char *name;
     rg_family family;
-    uint32_t bars; // 1, 2 or 4
+    uint32_t bars;  // 2 or 4
+    uint32_t beats; // in a bar: 3 or 4
 } rg_riff_info;
 
 typedef struct rg_state {
@@ -35,26 +39,37 @@ typedef struct rg_state {
 
 typedef struct rg_engine rg_engine;
 
-// Builds the engine and renders all riffs. `kit` is the contents of riff_kit.bin,
+// Builds the engine for songs with `beats` (3 or 4) in a bar, and renders all riffs that have as many; for
+// this engine there are no others. `kit` is the contents of riff_kit.bin,
 // needed only during this call. Returns NULL if out of memory or the kit is damaged.
 // A rate outside 8000..384000 is taken as 48000.
-rg_engine *rg_create(double sample_rate, const void *kit, size_t kit_bytes);
+rg_engine *rg_create(double sample_rate, uint32_t beats, const void *kit, size_t kit_bytes);
 void rg_destroy(rg_engine *e);
 
 // Riff catalogue. Returns NULL for an id outside 1..RG_RIFFS.
 const rg_riff_info *rg_get_riff(int32_t riff);
 
-// Samples of one riff: `body` frames that loop, then a ring-out up to `total`.
-const float *rg_riff_samples(const rg_engine *e, int32_t riff, uint32_t *body, uint32_t *total);
+uint32_t rg_riff_bars(int32_t riff); // 0 if there is no such riff
+
+// A riff is `body` frames that loop, then a ring-out. Gives the length of both together; 0 if there is no such riff.
+uint32_t rg_riff_frames(const rg_engine *e, int32_t riff, uint32_t *body);
+// Copies `frames` of interleaved stereo, as the riff is mixed at full volume. The range must lie inside the riff.
+void rg_riff_read(const rg_engine *e, int32_t riff, uint32_t from, uint32_t frames, float *lr);
+uint32_t rg_beats(const rg_engine *e);
 uint32_t rg_frames_per_bar(const rg_engine *e);
 double rg_seconds_per_bar(const rg_engine *e);
+uint32_t rg_sample_rate(const rg_engine *e);
 
 // One grid cell. `bar_in_riff` says which bar of the riff this cell plays, so a
 // 4-bar riff always starts from its own beginning wherever it is placed.
 void rg_set_cell(rg_engine *e, int32_t track, int32_t bar, int32_t riff, int32_t bar_in_riff);
+// From halfway through this bar, the riff's own last half bar rises under whatever the track is playing and
+// leads into the riff in the next bar. 0 = no lead-in.
+void rg_set_lead(rg_engine *e, int32_t track, int32_t bar, int32_t riff);
 void rg_set_loop_bars(rg_engine *e, int32_t bars);
 void rg_set_muted(rg_engine *e, int32_t track, int32_t muted);
 void rg_set_volume(rg_engine *e, int32_t track, float gain); // 0..2; 1 = as recorded
+void rg_set_room(rg_engine *e, float amount); // how much reverberation there is: 0..2; 1 = as calculated, and so at the start
 void rg_set_playing(rg_engine *e, int32_t playing); // resumes from the start of the bar
 void rg_seek(rg_engine *e, int32_t bar);
 void rg_audition(rg_engine *e, int32_t riff); // 0 stops; in time with the song if playing
@@ -63,6 +78,74 @@ void rg_audition(rg_engine *e, int32_t riff); // 0 stops; in time with the song 
 void rg_render(rg_engine *e, float *out_lr, uint32_t frames);
 
 void rg_read_state(rg_engine *e, rg_state *out);
+
+// --- The user's own sounds ---
+// A cut of a recording, fitted to the song, is a riff like any other: one of RG_SOUNDS ids from RG_FIRST_SOUND on.
+// Recordings are 16-bit stereo. Everything here but rg_set_sound() may run on any thread.
+#define RG_FIRST_SOUND 512
+#define RG_SOUNDS 16
+#define RG_LOWEST_RATE 8000
+#define RG_HIGHEST_RATE 50000
+#define RG_SLOWEST 40.0 // tempo of a recording
+#define RG_FASTEST 240.0
+
+typedef struct rg_cut {
+    uint32_t start, length; // in frames of the recording; `length` takes up all the bars, and may run past the end
+    int32_t bars;           // 2 or 4
+    int32_t semitones;      // -12..12
+    int32_t beats;          // in a bar: 3 or 4
+} rg_cut;
+
+typedef struct rg_heard {
+    rg_cut cut;     // what seems best
+    int32_t steady; // 0: no beat was found, and the cut keeps the recording's own speed
+    int32_t copies; // 2: a single bar, that should follow itself once to make the cut complete
+} rg_heard;
+
+// `tempo`: if it is known beforehand, otherwise 0. `padded`: the file may have some silence added at its ends, as MP3 and
+// M4A files have. `beats` in a bar: 3 or 4.
+void rg_listen(const int16_t *lr, uint32_t frames, uint32_t rate, double tempo, int padded, int32_t beats, rg_heard *out);
+int rg_cut_valid(const rg_cut *cut, uint32_t frames, uint32_t rate);
+uint32_t rg_own_length(int32_t bars, int32_t beats, uint32_t rate); // the length of a cut that is played at its own speed
+
+// Float stereo at another rate, as whole as it can be. NULL if memory runs out; free it with rg_samples_free().
+float *rg_change_rate(const float *lr, uint32_t frames, uint32_t rate, uint32_t new_rate, uint32_t *new_frames);
+void rg_samples_free(float *lr);
+
+typedef struct rg_sound rg_sound;
+// Changes the speed but not the pitch, except by `semitones`. NULL if the cut is not valid or memory runs out.
+rg_sound *rg_fit(const int16_t *lr, uint32_t frames, uint32_t rate, const rg_cut *cut, double out_rate);
+void rg_sound_free(rg_sound *s);
+uint32_t rg_sound_frames(const rg_sound *s, uint32_t *body);
+void rg_sound_read(const rg_sound *s, uint32_t from, uint32_t frames, float *lr);
+// Control thread: makes it riff `id` of this engine, which owns it from now on, also while that riff plays.
+// NULL takes the riff away. It has to be fitted for the engine's own rate.
+void rg_set_sound(rg_engine *e, int32_t id, rg_sound *s);
+uint32_t rg_bars_of(const rg_engine *e, int32_t riff); // like rg_riff_bars(), and for the user's sounds too
+
+// --- What goes with what ---
+// How two riffs sound together at full volume, by measurement: whether their notes clash, and whether they cover each
+// other. Says nothing about taste.
+typedef enum rg_match { RG_CLASH = 0, RG_ALLOWABLE, RG_WORKABLE, RG_GOOD } rg_match;
+typedef struct rg_profile rg_profile; // all that has to be known of a riff for this
+rg_profile *rg_profile_of(const rg_engine *e, int32_t riff); // control thread. NULL if there is no such riff, or no memory
+void rg_profiles_of(const rg_engine *e, const int32_t *riffs, int count, rg_profile **out); // the same for many, on several threads
+void rg_profile_free(rg_profile *p);
+// Both from engines with the same beats. `why` (2 values, or NULL): clashing and crowding, 0 to about 1.
+rg_match rg_match_of(const rg_profile *a, const rg_profile *b, float *why);
+
+// --- The song as a file ---
+// The arrangement once through, with its volumes, mutes and lead-ins, and one more bar to ring out.
+// Made with an engine that nothing else is using; the arrangement is gone from it afterwards.
+typedef struct rg_take rg_take;
+#define RG_ALL_TRACKS (-1)
+rg_take *rg_record(rg_engine *e); // NULL if there is not enough memory
+void rg_take_free(rg_take *t);
+int rg_take_has(const rg_take *t, int32_t track); // whether there is anything to hear
+// The size of every WAV file of this take, and the file itself: 24-bit stereo, free of any limiting.
+// All tracks have the same gain, so together they are the same as RG_ALL_TRACKS.
+size_t rg_take_bytes(const rg_take *t);
+void rg_take_wav(const rg_take *t, int32_t track, uint8_t *out);
 
 #ifdef __cplusplus
 }

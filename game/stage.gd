@@ -7,7 +7,7 @@ const PER_BAR := 48
 
 var song: Song
 var riffs: Array = []
-var levels: PackedFloat32Array = [0, 0, 0, 0, 0, 0, 0]
+var levels := PackedFloat32Array() ## one per track, then low, mid, high
 var position_bars := 0.0
 var playing := false
 
@@ -17,6 +17,7 @@ var _last := -1
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
+	levels.resize(Song.TRACKS + 3)
 	for t in Song.TRACKS:
 		var p := PackedFloat32Array()
 		p.resize(Song.BARS * PER_BAR)
@@ -44,14 +45,14 @@ func _draw() -> void:
 	var left := Style.TRACK_HEADER
 	var bar_w := (size.x - left) / Song.BARS
 	var col := bar_w / PER_BAR
-	var beat := fposmod(position_bars * 4.0, 1.0)
-	var pulse := pow(1.0 - beat, 3.0) * (0.35 + 0.65 * levels[4]) if playing else 0.0
+	var beat := fposmod(position_bars * song.beats, 1.0)
+	var pulse := pow(1.0 - beat, 3.0) * (0.35 + 0.65 * levels[Song.TRACKS]) if playing else 0.0
 
 	# Paper, pressed brighter by each beat.
-	var step := bar_w / 4.0
-	for q in Song.BARS * 4 + 1:
-		var near := exp(-absf(q / 4.0 - position_bars) * 0.9) * pulse
-		var rule := Style.RULE_BAR if q % 4 == 0 else Style.RULE
+	var step := bar_w / song.beats
+	for q in Song.BARS * song.beats + 1:
+		var near := exp(-absf(q / float(song.beats) - position_bars) * 0.9) * pulse
+		var rule := Style.RULE_BAR if q % song.beats == 0 else Style.RULE
 		rule.a += near * 0.5
 		draw_line(Vector2(left + q * step, 0), Vector2(left + q * step, size.y), rule, 1.0)
 	var y := size.y
@@ -68,7 +69,7 @@ func _draw() -> void:
 		var line_colors := PackedColorArray()
 		for bar in Song.BARS:
 			var block := song.block_at(t, bar)
-			var color := Style.INK_DIM if block == Song.NONE else Style.FAMILY_COLORS[riffs[block.z - 1].family]
+			var color := Style.INK_DIM if block == Song.NONE else Style.FAMILY_COLORS[riffs[Song.plain(block.z) - 1].family]
 			for i in range(bar * PER_BAR, (bar + 1) * PER_BAR):
 				# Fresh ink behind the playhead; last time round stays faint ahead of it.
 				var ink := 0.3
@@ -85,7 +86,7 @@ func _draw() -> void:
 
 		var here := song.block_at(t, mini(int(position_bars), Song.BARS - 1))
 		if playing and here != Song.NONE and levels[t] > 0.01:
-			var color := Style.FAMILY_COLORS[riffs[here.z - 1].family]
+			var color := Style.FAMILY_COLORS[riffs[Song.plain(here.z) - 1].family]
 			var ball := Vector2(px, size.y - 2.0 - levels[t] * (size.y - 24.0))
 			draw_circle(ball, 10.0 + levels[t] * 22.0, Color(color, 0.18), true, -1.0, true)
 			draw_circle(ball, 4.0 + levels[t] * 8.0, color, true, -1.0, true)

@@ -12,6 +12,8 @@ HERE = pathlib.Path(__file__).resolve().parent.parent / "assets" / "samples"
 META = ("facebookincubator/Meta-open-sound", "a35af6ccc89efbb119778d41d12db03ecafb3889")
 KIT = ("sfzinstruments/virtuosity_drums", "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc")
 VCSL = ("sgossner/VCSL", "7f9e4b50cf48d03092cbcb8091c77bc67cd81409")
+VSCO = ("sgossner/VSCO-2-CE", "52ceb8232052f43e60090dbdccc6eff7d0252ac2")
+CELLO = ("sfzinstruments/karoryfer-bigcat.cello", "6fd75fbfc1dbb3109bf26220ba1adea46188a18b")
 
 BASS = {"E": ["F1", "G1"], "A": ["A1", "C2", "D2"], "D": ["E2", "F2", "G2", "A2"]}
 STEEL = {"LowE": ["F2", "G2"], "A": ["A2", "C3"], "D": ["D3", "E3", "F3"], "G": ["G3", "A3"],
@@ -49,7 +51,25 @@ TUNED += [f"Idiophones/Plucked Idiophones/Nyunga Nyunga, Mozambique, Low F/Mbira
 TUNED += [f"Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C/Sustains/Vib/Hohner-Special20_Vib_{n}.wav" for n in ("C3", "E3", "G3", "C4", "E4", "G4", "C5")]
 TUNED += [f"Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_{n}_rr1.wav" for n in ("F#2", "A#2", "D3", "F#3", "A#3")]
 TUNED += [f"{STRUCK}/Glockenspiel/glock_soft_{n}_01.wav" for n in ("G4", "G5", "C6")] + [f"{STRUCK}/Glockenspiel/glock_soft_C5_02.wav"]
+TUNED += [f"Chordophones/Zithers/Dan Tranh/Normal/{n}_mf_1.wav" for n in ("B1", "D#2", "G#2", "C#3", "D#3", "G#3", "C#4", "D#4", "G#4")]
+TUNED += [f"{STRUCK}/Slit Drum/LogDrum{n}_rr1_Sum.wav" for n in ("Hi_MedM_v2", "Hi_MedM_v3", "Lo_MedM_v2")]
 TUNED += [f"{STRUCK}/Balafon/Traditional Mallet/EthnicXylo_tradM_{n}_vl2_rr1_Mid.wav" for n in ("C#3", "F3", "C4", "F4", "C5")]
+
+BOWED = [f"Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_{n}_f.wav" for n in ("G3", "C4", "E4", "G4", "A4", "C5", "E5", "G5")]
+BOWED += [f"Strings/Solo Violin/Pizz/LLVln_Pizz_{n}_f_RR1.wav" for n in ("G3", "A3", "C4", "E4", "G4", "A4", "C5", "E5", "G5")]
+BOWED += [f"Strings/Violin Section/susVib/VlnEns_susVib_{n}_v1.wav" for n in ("G2", "B2", "D3", "A3", "C4")]
+BOWED += [f"Strings/Violin Section/Pizz/VlnEns_Pizz_{n}_v2_rr1.wav" for n in ("G2", "A2", "D3", "A3", "C4", "E4", "G4")]
+BOWED += [f"Strings/Viola Section/susvib/ViolaEns_susvib_{n}_v1_1.wav" for n in ("C2", "E2", "G2")]
+BOWED += [f"Strings/Viola Section/pizz/ViolaEns_pizz_{n}_v2_rr1.wav" for n in ("C2", "E2", "G2", "A3", "C4")]
+BOWED += [f"Strings/Cello Section/susvib/susvib_{n}_v1_1.wav" for n in ("C1", "F2", "A2")]
+BOWED += [f"Strings/Cello Section/pizzT/pizzT_{n}_v2_RR1.wav" for n in ("C1", "E1", "G1", "C3", "F2", "A2")]
+BOWED += [f"Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_{n}_rr1.wav" for n in ("E0_v3", "G0_v3", "A#0_v3", "D1_v1", "F#1_v1", "A1_v1")]
+WOODWIND = [f"Woodwinds/Flute/susvib/LDFlute_susvib_{n}_v1_1.wav" for n in ("E3", "A3", "C4", "E4")]
+WOODWIND += [f"Woodwinds/Clarinet/susLong/DCClar_susLong_{n}_v2_rr1_sum.wav" for n in ("F2", "A#2", "D3", "F3", "A#3")]
+WOODWIND += [f"Woodwinds/Oboe/Vib/Oboe_Vib_{n}_v3_Main.wav" for n in ("A#2", "D3", "F3", "A#3", "D4")]
+WOODWIND += [f"Woodwinds/Bassoon/stac/PSBassoon_{n}_v2_rr1.wav" for n in ("F1", "A1", "C2", "E2", "G2", "A2", "C3", "E3")]
+SOLO_CELLO = [f"Samples/sus/{n}_mf_d.wav" for n in ("C1", "Eb1", "Gb1", "A1", "C2", "Eb2", "Gb2", "A2", "C3", "Eb3", "Gb3", "A3")]
+SOLO_CELLO += [f"Samples/pizzcato/{n}_1.wav" for n in ("C1", "Eb1", "Gb1", "A1", "C2", "Eb2", "Gb2", "A2", "C3")]
 
 
 def get(repo, path):
@@ -102,6 +122,7 @@ if __name__ == "__main__":
     drums += [f"Samples/oh/{d}/oh_{d}_{n}.flac" for d, ns in OVERHEAD.items() for n in ns]
     drums += [f"Samples/perc/oh/{n}.wav" for n in HANDS]
     jobs += from_tree(KIT, drums) + from_tree(VCSL, MALLETS + CLAPS + TUNED)
+    jobs += from_tree(VSCO, BOWED + WOODWIND) + from_tree(CELLO, SOLO_CELLO)
     with ThreadPoolExecutor(8) as pool:
         done = list(pool.map(fetch, jobs))
     for repo in sorted({r for r, _ in done}):

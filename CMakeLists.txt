@@ -8,22 +8,29 @@ file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/game/project.godot" VERSION_LINE REGEX
 string(REGEX REPLACE ".*\"([0-9.]+)\".*" "\\1" RIFF_VERSION "${VERSION_LINE}")
 project(RiffGraph VERSION ${RIFF_VERSION} LANGUAGES C CXX)
 
+# The engine's inner loops, in assembly as well as in C.
+set(RIFF_ASSEMBLY)
+if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    enable_language(ASM_MASM)
+    set(RIFF_ASSEMBLY core/asm/x64/dsp.asm)
+endif()
+
 # Control-flow protection has to cover every object in the DLL, Godot's bindings included.
 if(MSVC)
-    add_compile_options(/guard:cf /guard:ehcont)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/guard:cf> $<$<COMPILE_LANGUAGE:C,CXX>:/guard:ehcont>)
     add_link_options(/guard:cf /guard:ehcont /CETCOMPAT)
 endif()
 
 function(riff_strict target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /utf-8 /sdl)
+        target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/W4> $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANGUAGE:C,CXX>:/sdl>)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra)
     endif()
 endfunction()
 
 # --- Sound engine (C17, no dependencies) ---
-add_library(rg_core STATIC core/src/rg_core.c core/src/rg_riffs.c core/src/rg_kit.c)
+add_library(rg_core STATIC core/src/rg_core.c core/src/rg_riffs.c core/src/rg_kit.c core/src/rg_dsp.c core/src/rg_threads.c core/src/rg_export.c core/src/rg_sound.c core/src/rg_spectra.c core/src/rg_match.c core/src/rg_room.c ${RIFF_ASSEMBLY})
 target_include_directories(rg_core PUBLIC core/include PRIVATE core/src)
 set_target_properties(rg_core PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 riff_strict(rg_core)
@@ -34,8 +41,11 @@ add_executable(test_core tests/test_core.c)
 target_include_directories(test_core PRIVATE core/src) # the kit reader is tested directly
 target_compile_definitions(test_core PRIVATE RG_KIT_PATH="${KIT_PATH}")
 target_link_libraries(test_core PRIVATE rg_core)
-foreach(group RANGE 1 9)
+foreach(group RANGE 1 26)
     add_test(NAME core_${group} COMMAND test_core ${group})
+endforeach()
+foreach(group 2 10 24) # once more with the C loops
+    add_test(NAME core_${group}_portable COMMAND test_core ${group} portable)
 endforeach()
 
 add_executable(render_demo tools/render_demo.c)
@@ -57,8 +67,10 @@ FetchContent_Declare(godot-cpp
     EXCLUDE_FROM_ALL SYSTEM)
 FetchContent_MakeAvailable(godot-cpp)
 
-add_library(riff_engine SHARED extension/riff_engine.cpp extension/desktop.cpp extension/register_types.cpp)
-target_link_libraries(riff_engine PRIVATE rg_core godot::cpp shell32 ole32 propsys)
+add_library(riff_engine SHARED extension/riff_engine.cpp extension/riff_sound.cpp extension/desktop.cpp extension/register_types.cpp)
+target_link_libraries(riff_engine PRIVATE rg_core godot::cpp shell32 ole32 propsys mfplat mfreadwrite mfuuid delayimp)
+# Not every Windows has the media features; the game must open without them.
+target_link_options(riff_engine PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
 set_target_properties(riff_engine PROPERTIES
     CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}/game/addons/riff_engine/bin") # Debug stays in its build folder
@@ -76,7 +88,7 @@ if(DEFINED ENV{GODOT} AND CMAKE_BUILD_TYPE STREQUAL "Release")
     set(GAME "$ENV{GODOT}" --headless --path "${CMAKE_SOURCE_DIR}/game")
     add_test(NAME game_import COMMAND ${GAME} --import)
     set_tests_properties(game_import PROPERTIES FIXTURES_SETUP game)
-    foreach(script song song_file recovery)
+    foreach(script song song_file balance export sounds recovery)
         add_test(NAME game_${script} COMMAND ${GAME} --script tests/test_${script}.gd)
         set_tests_properties(game_${script} PROPERTIES FIXTURES_REQUIRED game TIMEOUT 60 FAIL_REGULAR_EXPRESSION "FAIL  ;SCRIPT ERROR")
     endforeach()

@@ -3,10 +3,12 @@
 
 #include "desktop.hpp"
 #include "riff_engine.hpp"
+#include "riff_sound.hpp"
 
 static void initialize(godot::ModuleInitializationLevel level) {
     if (level != godot::MODULE_INITIALIZATION_LEVEL_SCENE) return;
     GDREGISTER_CLASS(RiffPlayback);
+    GDREGISTER_CLASS(RiffSound);
     GDREGISTER_CLASS(RiffEngine);
     GDREGISTER_CLASS(RiffDesktop);
 }

@@ -21,7 +21,7 @@ static void write_wav(const char *dir, const char *name, const float *lr, uint32
 }
 
 static void place(rg_engine *e, int track, int bar, int riff) {
-    for (int b = 0; b < (int)rg_get_riff(riff)->bars; ++b) rg_set_cell(e, track, bar + b, riff, b);
+    for (int b = 0; b < (int)rg_riff_bars(riff); ++b) rg_set_cell(e, track, bar + b, riff, b);
 }
 
 int main(int argc, char **argv) {
@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
     const uint32_t rate = 48000;
     size_t kit_bytes;
     void *kit = load_kit(&kit_bytes);
-    rg_engine *e = rg_create(rate, kit, kit_bytes);
+    rg_engine *e = rg_create(rate, 4, kit, kit_bytes);
     free(kit);
     if (!e) return 1;
     const uint32_t bar = rg_frames_per_bar(e);
@@ -37,6 +37,7 @@ int main(int argc, char **argv) {
     if (!x) return 1;
 
     for (int r = 1; r <= RG_RIFFS; ++r) {
+        if (!rg_bars_of(e, r)) continue; // in three
         const uint32_t n = rg_get_riff(r)->bars * bar * 2u;
         char name[32];
         rg_audition(e, 0); rg_render(e, x, bar);

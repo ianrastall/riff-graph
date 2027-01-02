@@ -27,6 +27,7 @@ SEMITONE = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 #   tongue  the same, but tuned by its maker, up to a semitone from the name
 #   dry     a bar that dies away at once
 #   blown   swells, so it starts once it can be heard properly
+#   bowed   swells slowly, so it starts later still and is levelled by its full strength
 NOTES = [
     (1, "INSBassElectric_*_Finger_*", 2.5, 0),
     (2, "INSPiano_Vel02_*", 3.2, 0),
@@ -43,6 +44,22 @@ NOTES = [
     (13, "RenOrgan_8foot_*", 2.8, 12, "blown"),
     (14, "glock_soft_*", 2.5, 12, "bar"),
     (15, "EthnicXylo_tradM_*", 1.1, 12, "dry"),
+    (16, "LLVln_ArcoVib_*", 3.0, 0, "bowed"),
+    (17, "LLVln_Pizz_*", 1.5, 0),
+    (18, "karoryfer-bigcat.cello/*_mf_d.*", 3.0, 12, "bowed"),
+    (19, "karoryfer-bigcat.cello/*_1.*", 2.0, 12),
+    (20, "VlnEns_susVib_*", 3.0, 12, "bowed"), # one large string section from three
+    (20, "ViolaEns_susvib_*", 3.0, 12, "bowed"),
+    (20, "susvib_*", 3.0, 12, "bowed"),
+    (21, "VlnEns_Pizz_*", 1.5, 12),
+    (21, "ViolaEns_pizz_*", 1.5, 12),
+    (21, "pizzT_*", 1.5, 12),
+    (22, "BKCtbss_Pizz_*", 2.0, 12),
+    (23, "LDFlute_susvib_*", 3.0, 12, "blown"),
+    (24, "DCClar_susLong_*", 3.0, 12, "blown"),
+    (25, "Oboe_Vib_*", 3.0, 12, "blown"),
+    (26, "PSBassoon_*", 0.9, 12),
+    (27, "VCSL/[A-G]*_mf_1.*", 2.5, 12),
 ]
 
 # Hits, in the order of rg_kit_drum: microphones to mix, seconds to keep, semitones
@@ -88,6 +105,7 @@ HITS = [
     drum("Darbuka_1_hit_vl2_rr1", tune=-1.63), drum("Darbuka_2_hit_vl2_rr1", seconds=0.5), drum("Darbuka_3_hit_vl2_rr1", seconds=0.5),
     drum("HDrumL_Hit_v2_rr1_Sum", seconds=1.6, tune=0.27), drum("HDrumS_Hit_v2_rr1_Sum", seconds=1.4, tune=0.03),
     drum("HDrumS_HitMuted_v2_rr1_Sum", seconds=0.5, tune=-1.8),
+    drum("LogDrumHi_MedM_v3_rr1_Sum", tune=0.95), drum("LogDrumHi_MedM_v2_rr1_Sum", tune=0.9), drum("LogDrumLo_MedM_v2_rr1_Sum", tune=0.25),
 ]
 
 
@@ -121,12 +139,13 @@ def from_the_swell(x):
     return x
 
 
-def from_the_breath(x):
-    """A reed or pipe takes a moment to speak: start where it reaches a quarter of its usual strength."""
+def from_the_breath(x, part=0.25, rise=0.0125):
+    """A reed, pipe or bow takes a moment to speak: start where it reaches a part of its usual strength."""
     loud = np.sqrt(np.convolve(x ** 2, np.ones(RATE // 50) / (RATE // 50), "same"))
     usual = np.median(loud[RATE // 3:2 * RATE])
-    x = x[int(np.argmax(loud > usual / 4)):].copy()
-    x[:RATE // 80] *= np.linspace(0, 1, RATE // 80)
+    x = x[int(np.argmax(loud > usual * part)):].copy()
+    rise = int(rise * RATE)
+    x[:rise] *= np.linspace(0, 1, rise)
     return x
 
 
@@ -168,15 +187,19 @@ def make_hit(job):
 
 def make_note(job):
     path, instrument, seconds, shift, kind = job
-    m = re.search(r"_([A-G])(#?)(\d)_", path.stem + "_")
-    midi = 12 * (int(m[3]) + 1) + SEMITONE[m[1]] + len(m[2]) + shift
+    m = re.search(r"_([A-G])([#b]?)(\d)_", f"_{path.stem}_")
+    midi = 12 * (int(m[3]) + 1) + SEMITONE[m[1]] + {"": 0, "#": 1, "b": -1}[m[2]] + shift
     struck = kind in (["bar"], ["tongue"], ["dry"])
     x = decode(path, *highpass(0.6 * 440 * 2 ** ((midi - 69) / 12) if struck else 0))
-    x = trim(from_the_breath(x) if kind == ["blown"] else x, seconds)
+    if kind == ["blown"]:
+        x = from_the_breath(x)
+    elif kind == ["bowed"]:
+        x = from_the_breath(x, 0.5, 0.05)
+    x = trim(x, seconds)
     pitch = measured_pitch(x, midi, (1,) if struck else (1, 2, 3), 0.065 if kind == ["tongue"] else 0.03)
     if abs(pitch - midi) > 0.1:
         print(f"{path.stem}: {100 * (pitch - midi):+.0f} cents, will be corrected")
-    return instrument, midi, pitch, x, 0.15 if kind in (["tongue"], ["dry"]) else 0.5
+    return instrument, midi, pitch, x, {"tongue": 0.15, "dry": 0.15, "bowed": 1.5}.get("".join(kind), 0.5)
 
 
 notes = [(path, instrument, seconds, shift, kind) for instrument, pattern, seconds, shift, *kind in NOTES

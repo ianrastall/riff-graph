@@ -4,9 +4,11 @@
 #include <stdint.h>
 
 #include "rg_kit.h"
+#include "rg_room.h"
 
 // Fills `lr` (total * 2 zeroed floats) with riff 1..RG_RIFFS. The first `body`
 // frames are the loop; the rest holds the ring-out. Starts and ends at silence.
+// `early`: the reflections of its place in the room, or NULL.
 // Returns 0 if out of memory or a recorded note is missing from the kit.
 int rg_render_riff(int32_t riff, const rg_kit *kit, double sample_rate, uint32_t step_frames, float *lr,
-                   uint32_t body, uint32_t total);
+                   uint32_t body, uint32_t total, const rg_early *early);

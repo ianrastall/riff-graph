@@ -41,9 +41,10 @@ func close_game(main: Control) -> void: ## as the player does, short of ending t
 func _be_killed(folder: String, song_path: String) -> void:
 	var main := await open_game(folder)
 	main.open_path(song_path)
-	main.song.place(3, 4, 32)
+	main.song.place(7, 4, 32)
 	main.set_volume(1, 60)
 	main.toggle_mute(2)
+	main.toggle_lead(7)
 
 
 func _run() -> void:
@@ -53,12 +54,13 @@ func _run() -> void:
 	var song_path := temporary.get_current_dir().path_join("Été \"1\".riffgraph".replace('"', "'"))
 	var riffs: Array = RiffEngine.new().get_riffs()
 	var bars := PackedInt32Array([0])
+	check(Song.HALF_TIME == RiffEngine.HALF_TIME, "the song and the engine agree on half time")
 	for info: Dictionary in riffs:
-		bars.append(info.bars)
-	var nothing: Array[bool] = [false, false, false, false]
-	var full: Array[int] = [100, 100, 100, 100]
+		bars.append(info.bars if info.beats == 4 else -info.bars)
+	var nothing := Song.all_off()
+	var full := Song.full_volumes()
 	var first: Array[Vector3i] = [Vector3i(0, 0, 1)]
-	var on_disk := SongFile.to_text(first, nothing, full, riffs)
+	var on_disk := SongFile.to_text(first, nothing, full, nothing, riffs)
 	SongFile.write(song_path, on_disk)
 
 	# Killed, with unsaved work.
@@ -74,15 +76,15 @@ func _run() -> void:
 	OS.kill(game)
 	await seconds(0.5)
 	var main := await open_game(folder)
-	check(main.song.block_at(3, 4) == Vector3i(3, 4, 32) and main.song.block_at(0, 0) == Vector3i(0, 0, 1), "after the game is killed, the next start brings the song back")
-	check(main.grid.volumes == [100, 60, 100, 100] and main.grid.muted == [false, false, true, false], "with its volumes and mutes")
+	check(main.song.block_at(7, 4) == Vector3i(7, 4, 32) and main.song.block_at(0, 0) == Vector3i(0, 0, 1), "after the game is killed, the next start brings the song back")
+	check(main.grid.volumes == [100, 60, 100, 100, 100, 100, 100, 100] and main.grid.muted == [false, false, true, false, false, false, false, false] and main.grid.leads == [false, false, false, false, false, false, false, true], "with its volumes, mutes and lead-ins")
 	check(main._path == song_path and main.is_unsaved() and "Brought back" in main.hint.text, "under its own name, as unsaved, and says so")
 	check(FileAccess.get_file_as_string(song_path) == on_disk, "the file of the song itself is as it was")
 	check(FileAccess.file_exists(slot), "the copy stays until the work is saved")
 	main.save_song()
 	await seconds(1.3)
 	check(DirAccess.get_files_at(folder).is_empty(), "saving removes it")
-	check(SongFile.read(song_path, bars).blocks.has(Vector3i(3, 4, 32)), "and the work is in the song")
+	check(SongFile.read(song_path, bars).blocks.has(Vector3i(7, 4, 32)), "and the work is in the song")
 	await close_game(main)
 
 	# Ends that are as they should be, and starts with nothing to bring back.
@@ -99,7 +101,7 @@ func _run() -> void:
 	var b := Recovery.new(folder)
 	a.start(bars)
 	b.start(bars)
-	check(a.keep("", on_disk) and b.keep("D:/b.riffgraph", on_disk) and DirAccess.get_files_at(folder).size() == 2, "two windows keep their work apart")
+	check(a.keep("", on_disk.to_utf8_buffer()) and b.keep("D:/b.riffgraph", on_disk.to_utf8_buffer()) and DirAccess.get_files_at(folder).size() == 2, "two windows keep their work apart")
 	for lost: Recovery in [a, b]:
 		RiffDesktop.release(lost._claim_on(lost._file)) # as if both had been killed
 	var c := Recovery.new(folder)

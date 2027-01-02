@@ -7,11 +7,15 @@ const RULE_BAR := Color(0.56, 0.83, 0.86, 0.16)
 const RULE_PHRASE := Color(0.56, 0.83, 0.86, 0.34)
 const INK := Color("edf3ec")
 const INK_DIM := Color("8ba3a8")
-const FAMILY_COLORS: Array[Color] = [Color("ff6f59"), Color("35c9a5"), Color("f7c548"), Color("b79bff")]
-const FAMILY_NAMES: Array[String] = ["Drums", "Bass", "Chords", "Lead"]
+const FAMILY_COLORS: Array[Color] = [Color("ff6f59"), Color("35c9a5"), Color("f7c548"), Color("b79bff"),
+	Color("d99a6c"), Color("ff8fc0"), Color("62b6ff"), Color("a9d65b"), Color("e6e0c8")]
+const FAMILY_NAMES: Array[String] = ["Drums", "Bass", "Chords", "Lead", "Percussion", "Strings", "Winds", "World", "My sounds"]
+const MY_SOUNDS := 8 ## the last family
 
 const MARGIN := 32.0
-const TRACK_HEADER := 104.0 ## space left of bar 1, shared by stage and grid
+const MATCH_COLORS: Array[Color] = [Color("ef4d4d"), Color("f4cf47"), Color("4f9dff"), Color("45d07f")] ## clashing to good
+
+const TRACK_HEADER := 168.0 ## space left of bar 1, shared by stage and grid
 
 static var _font: SystemFont
 
@@ -29,10 +33,10 @@ static func text(on: CanvasItem, at: Vector2, words: String, size: int, color: C
 	on.draw_string(font(), at, words, HORIZONTAL_ALIGNMENT_LEFT, width, size, color)
 
 
-static func panel(on: CanvasItem, rect: Rect2, fill: Color, border := Color.TRANSPARENT, border_width := 0) -> void:
+static func panel(on: CanvasItem, rect: Rect2, fill: Color, border := Color.TRANSPARENT, border_width := 0, corner := 5) -> void:
 	var box := StyleBoxFlat.new()
 	box.bg_color = fill
-	box.set_corner_radius_all(5)
+	box.set_corner_radius_all(corner)
 	box.border_color = border
 	box.set_border_width_all(border_width)
 	box.draw(on.get_canvas_item(), rect)

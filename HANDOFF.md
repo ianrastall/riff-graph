@@ -4,7 +4,7 @@
 
 **0.3.0** adds eight tracks, each for one of eight families; 74 riffs (49 to 122), 31 of them in 3/4; songs in 3/4; riffs that snap to multiples of their own length; lead-ins; half time; the balance window; swapping a riff everywhere on its track; colours for what goes together; the user's own sounds; export as WAV; one calculated room for everything; and assembly for the inner loops.
 
-**0.4.0**, on `main` and not released: songs of up to 1,024 bars instead of 16; double time; the Room slider; riffs rendered only when they are needed; and 262 more riffs (123 to 384), so that every family has 36 in 4/4 and 12 in 3/4. No recordings were added, so the download hardly grows.
+**0.4.0** adds songs of up to 1,024 bars instead of 16; double time; the Room slider; riffs rendered only when they are needed; and 262 more riffs (123 to 384), so that every family has 36 in 4/4 and 12 in 3/4. No recordings were added, so the download hardly grows.
 
 ## How it fits together
 
